@@ -111,6 +111,14 @@ CLI JSON reports source locations, not an integrated chat UI.
 
 ## Optional local AI
 
+For an installer-guided, checksum-pinned option, `--fetch-model` prepares the
+exact **AtomicChat/LFM3-1.7B-Uncensored-GGUF** `AD-Q4_K_M` artifact through an
+existing compatible Ollama server, verifies every cached byte and runs a bounded
+CPU generation probe. It is generation-only, not an embedding model; lexical
+retrieval remains the source of evidence. See [model setup, license, USB and
+qualification limits](docs/MODEL_SETUP.md). No model is selected or downloaded
+by default, and failed setup is not reported as ready.
+
 Install [Ollama](https://ollama.com/) and download a model while online, checking
 its own license and disk requirements. Model downloads are **not** part of offline
 runtime. Start Ollama locally using its official instructions, then:

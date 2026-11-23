@@ -24,6 +24,17 @@ historical hashes and per-entry rights, not the manuals themselves. Its personal
 noncommercial download scope is not a restriction on this software. Publicly
 accessible content is not necessarily open-licensed or redistributable.
 
+### Optional AtomicChat model reference added 2026-11-23
+
+`model_setup.py` contains only provenance and verification metadata for the
+separately downloaded `AtomicChat/LFM3-1.7B-Uncensored-GGUF` `AD-Q4_K_M` artifact;
+no weights are bundled. Its publisher declares **LFM Open License v1.0**, not GPL,
+MIT or Apache terms. The installer directs users to the Hugging Face license and
+warns that commercial use and redistribution have specific conditions. The exact
+revision, byte size and SHA-256 are pinned in [model setup](MODEL_SETUP.md).
+Users must review and comply with that license; this software integration does
+not grant additional rights or relicense the weights.
+
 ## Direct dependencies and optional integrations
 
 These are dependency references, not vendored packages. Installed Python metadata

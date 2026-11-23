@@ -1,0 +1,126 @@
+# Optional pinned AtomicChat LFM3 generation model
+
+The current-source Bot installer can explicitly prepare
+**`AtomicChat/LFM3-1.7B-Uncensored-GGUF`** from Hugging Face. This is an optional
+last-mile **text-generation** model. It is not an embedding model and does not
+replace the SQLite FTS5 index, verbatim retrieval, source citations or the
+browser/database-only mode. Generated text is untrusted and is not search evidence.
+
+The reviewed artifact is:
+
+- File: `LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf`
+- Hugging Face revision: `3ad712542eb9de349dbd28f2739b69c925cdec7d`
+- Size: `1,132,208,000` bytes (about 1.13 GB)
+- SHA-256: `b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d`
+- Exact Ollama reference:
+  `hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf`
+- License: **LFM Open License v1.0**, supplied in the Hugging Face repository.
+  Review its commercial-use threshold, redistribution and other terms before use
+  or redistribution. The project's GPL license does not relicense model weights.
+
+These are safety-ablated weights: the publisher reports that safety refusals were
+removed. The installer displays this fact. Use the model responsibly and verify
+answers against retrieved sources. No other model or quantization is substituted.
+
+## Host installation through the installer
+
+Preview without writes or network:
+
+```sh
+sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model --dry-run
+```
+
+Then use the printed new destination and normal confirmation requirements:
+
+```sh
+sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model
+```
+
+An interactive install asks a separate default-No model question. `--fetch-model`
+requires Bot mode and host model placement. The installer invokes the equivalent
+of `model_setup.py --fetch --test`; a network permission prompt is still required.
+Non-interactive input, EOF or any answer other than yes cancels the download.
+
+Ollama must already be installed and running on numeric loopback. The installer
+does not install Ollama, start or reconfigure a service, change its model directory,
+or pull through a shell. Ollama's documented Hugging Face integration fetches the
+exact full filename. The setup then independently reads the Ollama manifest and
+hashes the complete cached GGUF blob. Missing, changed, ambiguous or symlinked
+artifacts fail verification; existing data is not deleted to force success.
+
+After artifact verification, a bounded CPU `/api/chat` request checks actual LFM3
+generation with a 2,048-token context and at most 16 output tokens. This probe
+uses no documents and no embeddings API. An old Ollama/llama.cpp runtime without
+LFM3 support therefore fails instead of being reported ready. LFM3 support was
+added to llama.cpp in upstream PR #31252; a compatible Ollama build is required.
+
+`portable-install.json` records the exact reference, expected SHA-256 and one of
+`ready`, `cancelled` or `setup_failed`. A failed optional model setup leaves the
+new installation and lexical search usable; it is not silently marked ready.
+
+Once ready, use the exact local reference offline:
+
+```sh
+sh launch.sh ask 'Where are the beacon batteries?' \
+  --model 'hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf'
+```
+
+## Verify or resume later
+
+From the installed folder:
+
+```sh
+# Offline: rehash the cached artifact, then perform the localhost generation probe.
+python3 -I -B model_setup.py --test
+
+# Online: fetch only if the exact verified artifact is not already present.
+python3 -I -B model_setup.py --fetch --test
+
+# Public provenance/plan only; no network or writes.
+python3 -I -B model_setup.py
+```
+
+The default model store is `$OLLAMA_MODELS` when set, otherwise
+`~/.ollama/models`, and the default server is `http://127.0.0.1:11434`.
+Use `--model-store` and `--ollama-url` when your separately managed server uses
+different loopback settings. Remote hosts, credentials, URL paths and HTTPS are
+rejected by the bounded probe. Model-store free space must cover the artifact
+plus a 256 MiB safety margin before a new pull.
+
+## Explicit USB model store
+
+The installer deliberately refuses `--models usb --fetch-model`: changing the
+client's `OLLAMA_MODELS` does not change an already running server's store, and
+silently starting another service would violate the install boundary. The empty
+USB placement plan remains available. To prepare it, start your own separate
+Ollama process on a free loopback port with the USB store, then run the installed
+setup against that process:
+
+```sh
+# First terminal, from the installed USB folder; this is your managed process.
+export OLLAMA_MODELS="$PWD/models"
+export OLLAMA_HOST=127.0.0.1:11435
+ollama serve
+```
+
+```sh
+# Second terminal, from the same folder, while online.
+python3 -I -B model_setup.py --model-store "$PWD/models" \
+  --ollama-url http://127.0.0.1:11435 --fetch --test
+```
+
+Keep using that separately managed server and store for offline inference, and
+pass `--ollama-url http://127.0.0.1:11435/api/chat` to `bot.py` when using the CLI
+directly. USB speed/latency and filesystem behavior need their own qualification.
+Do not start a second process on an occupied port or point this workflow at an
+existing server's store while that server is running.
+
+## Evidence boundary
+
+Unit and installer tests use tiny synthetic blobs, manifests, subprocess doubles
+and a loopback fake Ollama response. They prove exact selection, checksum and
+manifest rejection behavior, dry-run/no-write behavior, status recording and the
+generation request shape. They do not prove that the real 1.13 GB download or a
+particular host's Ollama runtime succeeds. Only a completed `--fetch --test` run
+on that host establishes the artifact hash and real generation compatibility;
+physical USB, disconnected operation and answer quality remain separate checks.

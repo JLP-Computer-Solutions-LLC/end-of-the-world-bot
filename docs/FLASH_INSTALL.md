@@ -37,15 +37,19 @@ fails, stop and check the mount/permissions; there is no force-removable overrid
    Source remains included for GPL compliance; this is not an OS-level prohibition
    on the owner manually running other code.
 4. Models are optional and remain **on the host** by default for performance.
-   After the USB speed/latency warning, Bot users may choose an empty `models/`
-   directory on the selected drive. This records a relative placement plan only.
-   **No model is downloaded, copied, loaded or selected automatically.**
-5. Optionally fetch the existing catalog's eligible original manuals for personal
+   A separate default-No choice can fetch, fully hash-verify and CPU-test the
+   pinned AtomicChat LFM3 generation artifact through an existing compatible
+   Ollama server. See [exact artifact, license and runtime limits](MODEL_SETUP.md).
+5. After the USB speed/latency warning, Bot users may instead choose an empty
+   `models/` directory on the selected drive. This records a relative placement
+   plan only. Automated fetching with USB placement is refused; use the documented
+   separately managed Ollama process so the server and model store match.
+6. Optionally fetch the existing catalog's eligible original manuals for personal
    noncommercial use. The default is no. The catalog preview is always shown,
    including manual-action items; nothing is bundled or relicensed. Actual fetching
    reuses the checksum-pinned, rights-aware downloader. Failed downloads remain in
    its report; rerun the downloader to resume. PDF indexing needs Poppler.
-6. Review the plan and type the **exact absolute new destination** to confirm.
+7. Review the plan and type the **exact absolute new destination** to confirm.
    The destination must be a new folder directly within the selected drive.
    Even an existing empty folder is refused. A partial new install is retained on
    failure; fix the cause and resume optional preparation or use a new destination.
@@ -96,7 +100,7 @@ source, and no existing library, trial, service or Open WebUI database is touche
 
 `bootstrap.py --from-source .` runs this same current-source flow without fetching
 the historical release. Options such as `--dry-run`, `--drive`, `--mode` and
-`--confirm-target` pass through. Without `--from-source`, bootstrap retains its
+`--confirm-target` pass through, as does `--fetch-model`. Without `--from-source`, bootstrap retains its
 historical alpha.2 verification pins and release behavior; that release does not
 contain this new feature. Never replace historical hashes with branch hashes.
 
@@ -139,6 +143,17 @@ not inspect the host or run commands. Redacted observations use separate compact
 Markdown references and can become a printable workspace document. See
 [offline diagnostics, privacy limits and air-gapped guide intake](OFFLINE_DIAGNOSTICS.md).
 
+## Optional pinned host model
+
+`--fetch-model` selects only
+`AtomicChat/LFM3-1.7B-Uncensored-GGUF` file
+`LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf`, with a pinned byte size and SHA-256.
+Ollama performs the explicitly approved Hugging Face transfer; the installed
+`model_setup.py` independently verifies the Ollama manifest and complete blob,
+then makes a bounded CPU generation request. It does not use embeddings or make
+generated text into evidence. Database mode and automated USB placement reject
+this option. See [model setup and offline resume commands](MODEL_SETUP.md).
+
 ## Optional model on USB
 
 Choose `--models usb` only with `--drive` (or a temporary simulation). This creates
@@ -158,7 +173,9 @@ sh launch.sh ask 'Your reference question' --model YOUR_INSTALLED_MODEL
 CPU-only inference is supported by the existing code; slow machines may exceed
 the bounded request timeout. Retrieval/browser mode remains useful when inference
 is too slow. USB 2 flash can take minutes to load weights; host SSD storage is the
-recommended default. No automatic model fallback or download exists.
+recommended default. No automatic model fallback exists. The pinned model setup
+can prepare a USB store only against your separately managed server as described
+in [model setup](MODEL_SETUP.md); it never silently changes a running server.
 
 ## Portable use, backup and verification
 

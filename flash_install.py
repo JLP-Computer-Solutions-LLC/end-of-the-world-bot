@@ -104,6 +104,7 @@ def main(root, arguments):
     p.add_argument('--local', action='store_true', help='Explicitly use the legacy versioned user-local destination')
     p.add_argument('--mode', choices=['bot', 'database'], default='bot')
     p.add_argument('--models', choices=['host', 'usb'], default='host', help='Placement plan only; no model download or host configuration changes')
+    p.add_argument('--fetch-model', action='store_true', help='Fetch, hash-verify and CPU-test the pinned AtomicChat LFM3 GGUF through an existing host Ollama server')
     p.add_argument('--fetch-manuals', action='store_true', help='Explicitly fetch rights-eligible originals for personal noncommercial use; no models')
     p.add_argument('--confirm-target', help='For unattended drive installs, repeat the exact absolute NEW destination')
     p.add_argument('--dry-run', action='store_true', help='Verify and show plan; no writes or downloads')
@@ -112,7 +113,7 @@ def main(root, arguments):
         p.error('--local cannot be combined with a destination or drive')
     interactive = a.interactive or not (a.dest or a.drive or a.simulate_drive or a.local)
     print('Models are OPTIONAL. Keep models on the host SSD for performance (default).')
-    print('USB model loading depends on speed/latency and may be very slow. No model is downloaded, moved or started by this installer.')
+    print('USB model loading depends on speed/latency and may be very slow. A model is downloaded only by explicit request.')
     drive = a.drive or a.simulate_drive
     if interactive:
         if not drive and not a.dest and not a.local:
@@ -132,12 +133,20 @@ def main(root, arguments):
             a.models = choose('Optional model placement plan: host (recommended) or usb? [host]: ', 'host', {'host', 'usb'})
         else:
             a.models = 'host'
+        if a.mode == 'bot' and a.models == 'host':
+            a.fetch_model = choose('Download and test the pinned 1.13 GB AtomicChat LFM3 generation model now? [y/N]: ', 'n', {'y', 'n'}) == 'y'
+        else:
+            a.fetch_model = False
         print('Reference documents are not bundled. The catalog lists eligible originals and manual-action items separately.')
         a.fetch_manuals = choose('Download eligible originals now for personal noncommercial use? [y/N]: ', 'n', {'y', 'n'}) == 'y'
     if a.mode == 'database' and a.models != 'host':
         raise ValueError('Database mode never needs models; omit --models usb')
+    if a.mode == 'database' and a.fetch_model:
+        raise ValueError('Database mode has no inference; omit --fetch-model')
     if a.models == 'usb' and not drive:
         raise ValueError('USB model placement requires an explicitly selected drive')
+    if a.models == 'usb' and a.fetch_model:
+        raise ValueError('USB model download requires a separately managed Ollama process; run installed model_setup.py as documented instead')
     if drive:
         drive = validate_drive(drive, bool(a.simulate_drive))
     identity = (drive.stat().st_dev, drive.stat().st_ino) if drive else None
@@ -149,8 +158,11 @@ def main(root, arguments):
     target = validate_target(destination, root, drive)
     # Verify all source before confirmation, download, or creating any files.
     portable.package_files(root)
-    plan = {'target': str(target), 'mode': a.mode, 'models': a.models, 'fetch_manuals': a.fetch_manuals,
+    plan = {'target': str(target), 'mode': a.mode, 'models': a.models, 'fetch_model': a.fetch_model, 'fetch_manuals': a.fetch_manuals,
             'simulation': bool(a.simulate_drive), 'dry_run': a.dry_run}
+    if a.fetch_model:
+        import model_setup
+        plan['model'] = model_setup.plan()
     print(json.dumps(plan, indent=2))
     subprocess.run([sys.executable, '-I', '-B', str(root / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all'], check=True)
     if a.dry_run:
@@ -174,10 +186,22 @@ def main(root, arguments):
             (target / 'workspace').mkdir(mode=0o700)
             (target / 'diagnostics/guides').mkdir(parents=True, mode=0o700)
         config = {'mode': a.mode, 'model_location': 'models' if a.models == 'usb' else 'host'}
+        if a.fetch_model:
+            import model_setup
+            config['model'] = {'reference': model_setup.MODEL.reference,
+                               'sha256': model_setup.MODEL.sha256, 'status': 'requested'}
         (target / 'portable-install.json').write_text(json.dumps(config, indent=2) + '\n')
         if a.models == 'usb':
             (target / 'models').mkdir()
             (target / 'models/README.txt').write_text('Optional model storage only. No weights downloaded. See docs/FLASH_INSTALL.md. USB speed/latency matters. Configure only your own separately started Ollama process; never change an existing service.\n')
+        if a.fetch_model:
+            command = [sys.executable, '-I', '-B', str(target / 'model_setup.py'), '--fetch', '--test']
+            result = subprocess.run(command)
+            status = 'ready' if result.returncode == 0 else ('cancelled' if result.returncode == 2 else 'setup_failed')
+            config['model']['status'] = status
+            (target / 'portable-install.json').write_text(json.dumps(config, indent=2) + '\n')
+            if result.returncode:
+                print('Model setup did not complete; no substitute was selected. Search remains available. Resume with python3 -I -B model_setup.py --test after reviewing model-setup output.')
         if a.fetch_manuals:
             result = subprocess.run([sys.executable, '-I', '-B', str(target / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all', '--fetch'])
             if result.returncode:
@@ -194,4 +218,6 @@ def main(root, arguments):
     print('Open reference.html in a browser (no server/model), or run sh launch.sh search in Bot mode after indexing.')
     if a.mode == 'bot':
         print('Workspace: workspace/. Optional AI: sh launch.sh ask QUESTION --model ALREADY_INSTALLED_MODEL')
-    print('No host packages, service settings, Open WebUI data, or existing user files changed.')
+        if a.fetch_model:
+            print('For the verified AtomicChat model, use the exact reference recorded in portable-install.json.')
+    print('No host packages, service settings, Open WebUI data, or unrelated user files changed.')
