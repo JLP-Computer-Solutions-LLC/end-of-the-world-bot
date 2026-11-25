@@ -1,9 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Static regressions for the beginner-friendly Windows installer path."""
+"""Static and isolated shell regressions for the beginner-friendly setup paths."""
+import json
+import os
 from pathlib import Path
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def executable(path, body):
+    path.write_text(body, encoding='utf-8')
+    path.chmod(0o700)
+
+
+def unused_loopback_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
 
 
 class WindowsInstallerPackaging(unittest.TestCase):
@@ -15,6 +36,7 @@ class WindowsInstallerPackaging(unittest.TestCase):
             'windows/EndOfWorldBot-Setup.cmd',
             'packaging/windows/EndOfWorldBot.iss',
             'docs/WINDOWS_INSTALL.md',
+            'local-ai.sh',
             'tests/test_windows_installer.py',
         }
         self.assertTrue(required <= allowlist)
@@ -29,6 +51,42 @@ class WindowsInstallerPackaging(unittest.TestCase):
         self.assertIn('wsl.exe', assistant)
         self.assertIn('wsl --install -d Ubuntu', assistant)
         self.assertIn('does not silently enable Windows features', assistant)
+        self.assertIn('https://learn.microsoft.com/windows/wsl/install', assistant)
+        self.assertIn('Start-Process', assistant)
+        self.assertIn('-Verb RunAs', assistant)
+        self.assertIn('finally', assistant)
+
+    def test_linux_side_reuses_verified_base_and_separates_optional_ai(self):
+        assistant = (ROOT / 'windows/setup-wsl.sh').read_text()
+        self.assertIn('sh ./install.sh --dest "$DEST" --mode bot', assistant)
+        self.assertIn('apt-get install -y python3 python3-venv python3-pip poppler-utils ca-certificates', assistant)
+        self.assertIn('dnf install -y python3 python3-pip poppler-utils ca-certificates', assistant)
+        self.assertIn('sh ./local-ai.sh setup', assistant)
+        self.assertIn('Base setup succeeded, but optional local AI is not ready', assistant)
+        self.assertIn('Ubuntu 24.04 LTS or newer', assistant)
+
+    def test_optional_ai_uses_bounded_trusted_sources_and_private_store(self):
+        helper = (ROOT / 'local-ai.sh').read_text()
+        self.assertIn('https://ollama.com/install.sh', helper)
+        self.assertIn("parsed.hostname != 'ollama.com'", helper)
+        self.assertIn("parsed.scheme != 'https'", helper)
+        self.assertIn('1024 * 1024 + 1', helper)
+        self.assertIn('OLLAMA_HOST="127.0.0.1:$PORT"', helper)
+        self.assertIn('OLLAMA_MODELS="$ROOT/models"', helper)
+        self.assertIn('--model-store "$ROOT/models" --ollama-url "$OLLAMA_URL"', helper)
+        self.assertIn('kill "$SERVER_PID"', helper)
+        self.assertIn('SERVER_LOG=$(mktemp "$ROOT/runtime/local-ai.XXXXXX")', helper)
+        self.assertIn('ollama serve >>"$SERVER_LOG" 2>&1 &', helper)
+
+    def test_shell_entry_points_parse(self):
+        for name in ('local-ai.sh', 'windows/setup-wsl.sh'):
+            with self.subTest(name=name):
+                subprocess.run(['sh', '-n', str(ROOT / name)], check=True, timeout=10)
+        shellcheck = shutil.which('shellcheck')
+        if shellcheck:
+            result = subprocess.run([shellcheck, '-s', 'sh', 'local-ai.sh', 'windows/setup-wsl.sh'],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_release_workflow_builds_and_smoke_tests_setup_exe(self):
         workflow = (ROOT / '.github/workflows/archify.yml').read_text()
@@ -36,7 +94,202 @@ class WindowsInstallerPackaging(unittest.TestCase):
         self.assertIn('runs-on: windows-2025', workflow)
         self.assertIn('ISCC.exe', workflow)
         self.assertIn('Smoke-test silent installation', workflow)
+        self.assertIn('Parse Windows setup assistant', workflow)
+        self.assertIn('System.Management.Automation.Language.Parser', workflow)
+        self.assertIn("'local-ai.sh'", workflow)
         self.assertIn('EndOfWorldBot-Windows-Setup-', workflow)
+
+
+class LocalAiHelper(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='local ai fixture ')
+        self.addCleanup(self.temporary.cleanup)
+        self.base = Path(self.temporary.name)
+        self.root = self.base / 'installed bot'
+        self.root.mkdir()
+        shutil.copy2(ROOT / 'local-ai.sh', self.root / 'local-ai.sh')
+        (self.root / 'launch.sh').write_text('#!/bin/sh\nexit 0\n')
+        (self.root / 'model_setup.py').write_text(textwrap.dedent('''\
+            import json
+            import os
+            from pathlib import Path
+            Path(os.environ['EOTW_TEST_MODEL_RECEIPT']).write_text(json.dumps({
+                'arguments': __import__('sys').argv[1:],
+                'models': os.environ.get('OLLAMA_MODELS'),
+            }))
+            raise SystemExit(int(os.environ.get('EOTW_TEST_MODEL_STATUS', '0')))
+        '''))
+        self.bin = self.base / 'fake bin'
+        self.bin.mkdir()
+        executable(self.bin / 'ollama', textwrap.dedent(f'''\
+            #!{sys.executable}
+            import http.server
+            import os
+            import sys
+            if len(sys.argv) != 2 or sys.argv[1] != 'serve':
+                raise SystemExit(0)
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    body = b'{{"models":[]}}'
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                def log_message(self, *args):
+                    pass
+            port = int(os.environ['OLLAMA_HOST'].rsplit(':', 1)[1])
+            http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()
+        '''))
+        self.port = unused_loopback_port()
+        self.receipt = self.base / 'model-receipt.json'
+        self.env = dict(os.environ,
+                        PATH=str(self.bin) + os.pathsep + os.environ.get('PATH', '/usr/bin:/bin'),
+                        PYTHON=sys.executable,
+                        EOTW_OLLAMA_PORT=str(self.port),
+                        EOTW_TEST_MODEL_RECEIPT=str(self.receipt))
+
+    def run_helper(self, input_text, **env):
+        return subprocess.run(['sh', str(self.root / 'local-ai.sh'), 'setup'],
+                              input=input_text, text=True, capture_output=True,
+                              env=dict(self.env, **env), timeout=20)
+
+    def assert_server_stopped(self):
+        with socket.socket() as sock:
+            sock.settimeout(1)
+            self.assertNotEqual(sock.connect_ex(('127.0.0.1', self.port)), 0)
+
+    def test_decline_preserves_offline_base_without_writes(self):
+        result = self.run_helper('\n')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('Offline search is still ready', result.stdout)
+        self.assertFalse((self.root / 'models').exists())
+        self.assertFalse(self.receipt.exists())
+
+    def test_project_server_passes_exact_store_and_stops_after_success(self):
+        result = self.run_helper('y\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        request = json.loads(self.receipt.read_text())
+        self.assertEqual(request['arguments'], [
+            '--fetch', '--test', '--model-store', str(self.root / 'models'),
+            '--ollama-url', f'http://127.0.0.1:{self.port}',
+        ])
+        self.assertIn('Local AI is verified and ready for offline use', result.stdout)
+        self.assertIn(str(self.port), result.stdout)
+        self.assert_server_stopped()
+
+    def test_failed_model_keeps_base_and_stops_owned_server(self):
+        result = self.run_helper('y\n', EOTW_TEST_MODEL_STATUS='1')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Offline search still works', result.stderr)
+        self.assertIn('sh local-ai.sh setup', result.stderr)
+        self.assertTrue((self.root / 'models').is_dir())
+        self.assert_server_stopped()
+
+    def test_unknown_existing_server_is_neither_reused_nor_stopped(self):
+        server = subprocess.Popen([str(self.bin / 'ollama'), 'serve'], env=dict(
+            self.env, OLLAMA_HOST=f'127.0.0.1:{self.port}'))
+        try:
+            for _ in range(100):
+                with socket.socket() as sock:
+                    if sock.connect_ex(('127.0.0.1', self.port)) == 0:
+                        break
+                time.sleep(0.02)
+            result = self.run_helper('y\n')
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('unknown server', result.stderr)
+            self.assertIsNone(server.poll(), 'Setup must not stop a server it did not start')
+            self.assertFalse(self.receipt.exists())
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+    def test_ollama_install_decline_has_no_download_or_model_store(self):
+        empty_path = self.base / 'empty command path'
+        empty_path.mkdir()
+        executable(empty_path / 'cat', '#!/bin/sh\n/bin/cat "$@"\n')
+        env = dict(self.env, PATH=str(empty_path))
+        result = subprocess.run(['/bin/sh', str(self.root / 'local-ai.sh'), 'setup'],
+                                input='y\nn\n', text=True, capture_output=True,
+                                env=env, timeout=15)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('Ollama installation cancelled', result.stdout)
+        self.assertFalse((self.root / 'models').exists())
+        self.assertFalse(self.receipt.exists())
+
+
+class WslBaseHelper(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='wsl base fixture ')
+        self.addCleanup(self.temporary.cleanup)
+        self.base = Path(self.temporary.name)
+        self.source = self.base / 'packaged source'
+        self.source.mkdir()
+        (self.source / 'VERSION').write_text('9.9.9-alpha.1\n')
+        (self.source / 'RELEASE_FILES.txt').write_text('VERSION\n')
+        shutil.copy2(ROOT / 'local-ai.sh', self.source / 'local-ai.sh')
+        (self.source / 'model_setup.py').write_text('# synthetic unused model setup\n')
+        executable(self.source / 'launch.sh', '#!/bin/sh\n[ "${1:-}" = doctor ]\n')
+        self.receipt = self.base / 'base-install-receipt.txt'
+        executable(self.source / 'install.sh', textwrap.dedent('''\
+            #!/bin/sh
+            set -eu
+            printf '%s\\n' "$@" > "$EOTW_TEST_BASE_RECEIPT"
+            dest=
+            while [ "$#" -gt 0 ]; do
+              if [ "$1" = --dest ]; then dest=$2; shift 2; else shift; fi
+            done
+            mkdir -p "$dest"
+            cp "$EOTW_TEST_SOURCE/VERSION" "$dest/VERSION"
+            cp "$EOTW_TEST_SOURCE/launch.sh" "$dest/launch.sh"
+            cp "$EOTW_TEST_SOURCE/local-ai.sh" "$dest/local-ai.sh"
+            cp "$EOTW_TEST_SOURCE/model_setup.py" "$dest/model_setup.py"
+        '''))
+        self.home = self.base / 'home'
+        self.home.mkdir()
+        self.bin = self.base / 'fake bin'
+        self.bin.mkdir()
+        executable(self.bin / 'pdftotext', '#!/bin/sh\nexit 0\n')
+        self.env = dict(os.environ,
+                        HOME=str(self.home),
+                        PATH=str(self.bin) + os.pathsep + '/usr/bin:/bin',
+                        PYTHON=sys.executable,
+                        EOTW_TEST_BASE_RECEIPT=str(self.receipt),
+                        EOTW_TEST_SOURCE=str(self.source))
+
+    def run_setup(self, input_text='\n', env=None):
+        return subprocess.run(['sh', str(ROOT / 'windows/setup-wsl.sh'), str(self.source)],
+                              input=input_text, text=True, capture_output=True,
+                              env=env or self.env, timeout=20)
+
+    def test_clean_base_install_and_rerun_preserve_existing_files(self):
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        destination = self.home / '.local/share/end-of-world-bot/9.9.9-alpha.1'
+        self.assertEqual(self.receipt.read_text().splitlines(), [
+            '--dest', str(destination), '--mode', 'bot',
+        ])
+        self.assertEqual((self.home / '.local/share/end-of-world-bot/current').resolve(), destination)
+        self.assertIn('Base setup is complete', result.stdout)
+        self.assertIn('Local AI skipped', result.stdout)
+        sentinel = destination / 'keep.txt'
+        sentinel.write_text('synthetic user data\n')
+        self.receipt.unlink()
+        rerun = self.run_setup()
+        self.assertEqual(rerun.returncode, 0, rerun.stdout + rerun.stderr)
+        self.assertIn('already installed', rerun.stdout)
+        self.assertFalse(self.receipt.exists(), 'Rerun must not reinstall over the existing folder')
+        self.assertEqual(sentinel.read_text(), 'synthetic user data\n')
+
+    def test_missing_prerequisites_decline_does_not_call_package_manager(self):
+        executable(self.bin / 'python3', '#!/bin/sh\nexit 1\n')
+        apt_receipt = self.base / 'apt-called.txt'
+        executable(self.bin / 'apt-get', f'#!/bin/sh\nprintf called > {shlex.quote(str(apt_receipt))}\n')
+        result = self.run_setup('\n')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('Setup stopped before changing Linux packages', result.stdout)
+        self.assertFalse(apt_receipt.exists())
+        self.assertFalse(self.receipt.exists())
 
 
 if __name__ == '__main__':

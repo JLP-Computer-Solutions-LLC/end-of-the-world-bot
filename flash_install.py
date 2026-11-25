@@ -220,4 +220,4 @@ def main(root, arguments):
         print('Workspace: workspace/. Optional AI: sh launch.sh ask QUESTION --model ALREADY_INSTALLED_MODEL')
         if a.fetch_model:
             print('For the verified AtomicChat model, use the exact reference recorded in portable-install.json.')
-    print('No host packages, service settings, Open WebUI data, or unrelated user files changed.')
+    print('This install command did not change service settings, Open WebUI data, or unrelated user files.')

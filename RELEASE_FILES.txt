@@ -136,6 +136,7 @@ install.sh
 launch.sh
 library_access.py
 LICENSE
+local-ai.sh
 local_visuals/artifact_config.py
 local_visuals/export.py
 local_visuals/__init__.py

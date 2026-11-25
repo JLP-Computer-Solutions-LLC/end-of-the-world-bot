@@ -22,7 +22,44 @@ These are safety-ablated weights: the publisher reports that safety refusals wer
 removed. The installer displays this fact. Use the model responsibly and verify
 answers against retrieved sources. No other model or quantization is substituted.
 
-## Host installation through the installer
+## Guided Windows/WSL or installed-Linux setup
+
+The Windows/WSL assistant offers the offline base first, then asks separately
+whether to prepare optional AI. From a complete installed Linux copy, the same
+helper is available directly:
+
+```sh
+sh local-ai.sh setup
+```
+
+The default answer is No. If Ollama is missing, the helper displays and asks
+before fetching `https://ollama.com/install.sh` over same-host HTTPS, saving the
+bounded script before running it. The project does not pin Ollama's installer;
+its separate installer can download the runtime, request privilege and configure
+its own service. The base installer and model-only `model_setup.py` do not make
+those changes.
+
+For its own work, `local-ai.sh` starts a temporary Ollama process on numeric
+loopback `127.0.0.1:11435`, with `OLLAMA_MODELS` set to the installed `models/`
+folder. It refuses to reuse an unknown occupied-port server, passes that exact
+store and base URL to `model_setup.py --fetch --test`, and stops only the process
+it started. A failure leaves lexical search and existing files available.
+
+For later offline use, keep `sh local-ai.sh serve` running in one terminal. In a
+second terminal, from the same installed folder:
+
+```sh
+sh launch.sh ask 'your question' \
+  --model 'hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf' \
+  --ollama-url http://127.0.0.1:11435/api/chat
+```
+
+`EOTW_OLLAMA_PORT` can select another unused port from 1024 to 65535; use the
+same value in the ask URL. See [Windows installation and recovery](WINDOWS_INSTALL.md)
+for the double-click flow. Shell fixtures test consent, exact arguments and owned
+process cleanup, not the real Ollama installer, model download or Windows host.
+
+## Host installation through the flash installer
 
 Preview without writes or network:
 
@@ -41,12 +78,15 @@ requires Bot mode and host model placement. The installer invokes the equivalent
 of `model_setup.py --fetch --test`; a network permission prompt is still required.
 Non-interactive input, EOF or any answer other than yes cancels the download.
 
-Ollama must already be installed and running on numeric loopback. The installer
-does not install Ollama, start or reconfigure a service, change its model directory,
-or pull through a shell. Ollama's documented Hugging Face integration fetches the
-exact full filename. The setup then independently reads the Ollama manifest and
-hashes the complete cached GGUF blob. Missing, changed, ambiguous or symlinked
-artifacts fail verification; existing data is not deleted to force success.
+For this `install.sh --fetch-model` route, Ollama must already be installed and
+running on numeric loopback. This route does not install Ollama, start or
+reconfigure a service, change its model directory, or pull through a shell. (The
+separate, explicitly approved `local-ai.sh setup` route above does install Ollama
+when requested and manages its own temporary loopback process.) Ollama's documented
+Hugging Face integration fetches the exact full filename. The setup then
+independently reads the Ollama manifest and hashes the complete cached GGUF blob.
+Missing, changed, ambiguous or symlinked artifacts fail verification; existing
+data is not deleted to force success.
 
 After artifact verification, a bounded CPU `/api/chat` request checks actual LFM3
 generation with a 2,048-token context and at most 16 output tokens. This probe
@@ -120,7 +160,10 @@ existing server's store while that server is running.
 Unit and installer tests use tiny synthetic blobs, manifests, subprocess doubles
 and a loopback fake Ollama response. They prove exact selection, checksum and
 manifest rejection behavior, dry-run/no-write behavior, status recording and the
-generation request shape. They do not prove that the real 1.13 GB download or a
-particular host's Ollama runtime succeeds. Only a completed `--fetch --test` run
-on that host establishes the artifact hash and real generation compatibility;
-physical USB, disconnected operation and answer quality remain separate checks.
+generation request shape. Guided-shell tests also check default-No consent, exact
+project-owned model-store/server arguments, preserved base installations and
+cleanup of the fake server. They do not prove that the real 1.13 GB download,
+Ollama installer or a particular host's Ollama runtime succeeds. Only a completed
+`--fetch --test` run on that host establishes the artifact hash and real
+generation compatibility; physical Windows/WSL, USB, disconnected operation and
+answer quality remain separate checks.

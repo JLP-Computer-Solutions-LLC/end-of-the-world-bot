@@ -171,6 +171,23 @@ jobs:
           }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Parse Windows setup assistant
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:PAYLOAD_DIR 'windows\setup-windows.ps1'
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            $script,
+            [ref]$tokens,
+            [ref]$errors
+          )
+          if ($errors.Count -ne 0) {
+            $messages = $errors | ForEach-Object { $_.Message }
+            throw "PowerShell parse failed: $($messages -join '; ')"
+          }
+
       - name: Compile Windows installer
         shell: pwsh
         env:
@@ -219,6 +236,7 @@ jobs:
             'windows\EndOfWorldBot-Setup.cmd',
             'windows\setup-windows.ps1',
             'windows\setup-wsl.sh',
+            'local-ai.sh',
             'docs\WINDOWS_INSTALL.md'
           )) {
             if (-not (Test-Path -LiteralPath (Join-Path $target $required) -PathType Leaf)) {

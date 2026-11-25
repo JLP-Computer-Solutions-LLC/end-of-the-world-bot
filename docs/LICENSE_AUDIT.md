@@ -33,7 +33,11 @@ MIT or Apache terms. The installer directs users to the Hugging Face license and
 warns that commercial use and redistribution have specific conditions. The exact
 revision, byte size and SHA-256 are pinned in [model setup](MODEL_SETUP.md).
 Users must review and comply with that license; this software integration does
-not grant additional rights or relicense the weights.
+not grant additional rights or relicense the weights. The optional `local-ai.sh`
+helper can separately fetch Ollama's official installer and this model after
+consent; neither Ollama nor weights are added to the release archive or GPL grant.
+Ollama's installer is same-host-HTTPS bounded but not byte-pinned by this project;
+the model artifact retains its independent size/SHA-256 verification.
 
 ## Direct dependencies and optional integrations
 
@@ -74,7 +78,7 @@ the assumption that its software license covers it.
 
 ## Headers, manifests and GitHub metadata
 
-- All 37 tracked Python, Java and shell source files carry
+- All tracked Python, Java and shell source files carry
   `SPDX-License-Identifier: GPL-3.0-only`. The Pipe header was the missing one;
   it is now added after its existing metadata docstring, without runtime changes.
 - [SOURCE_MANIFEST.json](../SOURCE_MANIFEST.json) records 21 selected-source

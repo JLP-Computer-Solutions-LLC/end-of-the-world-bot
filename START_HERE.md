@@ -7,7 +7,7 @@
 > **Windows SmartScreen note:** the Windows installer may show **Unknown publisher**. This is expected because End of the World Bot is a free, open-source project and we currently do not have the resources to fund a commercial Windows code-signing certificate. Verify the installer against `SHA256SUMS` from the official GitHub release before choosing **More info → Run anyway**. See [the Windows install guide](docs/WINDOWS_INSTALL.md).
 
 
-Use the release asset `EndOfWorldBot-Windows-Setup-<version>.exe` and follow the guided setup assistant. It installs the verified files per-user and helps set up the existing Linux application through Windows Subsystem for Linux (WSL). The Bot runtime is still Linux-based; this is not a native Windows rewrite. See [WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md).
+Use the release asset `EndOfWorldBot-Windows-Setup-<version>.exe` and follow the guided setup assistant. It installs the verified files per-user, offers Microsoft's WSL/Ubuntu setup and Linux prerequisites with consent, and installs the offline base before offering optional local AI. A clean PC can require a restart and a second run after Ubuntu first-run setup. The Bot runtime is still Linux-based; this is not a native Windows rewrite. See [WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md) for trusted sources, offline commands and recovery.
 
 Clone/download this repository and run **`sh install.sh`** for interactive drive
 selection. **Bot is the default**; browser/database-only mode generates a static
@@ -33,7 +33,8 @@ packages, models, maps, or document collection are included.
 
 - Linux with a POSIX shell (`sh`) and **Python 3.11+ with SQLite FTS5**. The package
   contains no native binaries; Linux x86_64 is the release-tested host. Other Linux
-  architectures are unqualified; Windows and macOS are not supported by this release.
+  architectures are unqualified. The Windows assistant uses WSL; native Windows and
+  macOS application execution are not supported by this release.
 - For **PDFs only**, Poppler's `pdftotext` must be on PATH. Text/Markdown/HTML
   indexing needs no pip packages. ZIM, maps, AI, and chat need separate setup.
 - A writable folder or flash drive with room for your own documents and index.
@@ -42,10 +43,13 @@ packages, models, maps, or document collection are included.
 If prerequisites are missing, arrange them through your Linux distribution's
 package manager while online. Debian/Ubuntu package names are `python3` and
 `poppler-utils`; Fedora uses `python3` and `poppler-utils`. Some older distributions
-need a newer Python. The installer never downloads runtimes/models, runs sudo, changes
-host packages, or modifies shell settings. Current-source installation offers
-manual downloads only after explicit selection. To choose an already-installed Python,
-use `PYTHON=/path/to/python3 sh launch.sh doctor` (quote a path containing spaces).
+need a newer Python. The basic Linux `install.sh` command never downloads runtimes/models,
+runs sudo, changes host packages, or modifies shell settings. The separate Windows/WSL assistant can
+offer OS packages after consent, and `local-ai.sh setup` can offer Ollama and the
+pinned model after their own prompts; neither is part of this basic Linux command.
+Current-source installation offers manual downloads only after explicit selection.
+To choose an already-installed Python, use `PYTHON=/path/to/python3 sh launch.sh doctor`
+(quote a path containing spaces).
 
 ## Open the download
 

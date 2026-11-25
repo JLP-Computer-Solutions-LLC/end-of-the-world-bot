@@ -19,6 +19,14 @@ Poppler's `pdftotext` on PATH. Windows users run this inside WSL; see
 [docs/WINDOWS_INSTALL.md](https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/blob/main/docs/WINDOWS_INSTALL.md).
 macOS is not supported by this release.
 
+For the current-source **double-click Windows path**, use
+`EndOfWorldBot-Windows-Setup-<version>.exe` instead of manually assembling the
+Linux commands. Its WSL assistant offers Microsoft/Ubuntu and APT/DNF prerequisites
+with consent, installs the no-model offline base first, and separately offers the
+pinned local-AI helper. Clean machines can require a restart and a second run.
+See [Windows installation and recovery](WINDOWS_INSTALL.md) for actual platform
+coverage. The terminal instructions below remain the explicit Linux route.
+
 ---
 
 ## 1. Download and verify
@@ -185,6 +193,12 @@ download). Alternatives in the same tier: `qwen2.5:3b` or `phi3:mini` (3.8B). An
 project's stated floor.
 
 ### 5a. Install Ollama and pull the model
+
+For the current-source pinned AtomicChat option on a complete installed copy,
+`sh local-ai.sh setup` is the guided alternative: it asks before Ollama/model
+downloads, uses a project-owned model store and verifies the exact artifact.
+See [model setup](MODEL_SETUP.md). The following commands are the separate manual
+Ollama/model route, not the pinned guided flow:
 
 ```sh
 curl -fsSL https://ollama.com/install.sh | sh

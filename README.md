@@ -7,7 +7,7 @@
 > **Windows SmartScreen note:** the Windows installer may show **Unknown publisher**. This is expected because End of the World Bot is a free, open-source project and we currently do not have the resources to fund a commercial Windows code-signing certificate. Verify the installer against `SHA256SUMS` from the official GitHub release before choosing **More info → Run anyway**. See [the Windows install guide](docs/WINDOWS_INSTALL.md).
 
 
-A beginner-friendly Windows installer is now built by the release workflow as `EndOfWorldBot-Windows-Setup-<version>.exe`. It installs the verified release files per-user and launches a guided setup assistant for Windows Subsystem for Linux (WSL). The full Bot still runs inside Linux/WSL rather than as a native Windows rewrite. See [the Windows install guide](docs/WINDOWS_INSTALL.md).
+A beginner-friendly Windows installer is built by the release workflow as `EndOfWorldBot-Windows-Setup-<version>.exe`. It installs the verified release files per-user and launches a guided setup assistant for Windows Subsystem for Linux (WSL). On a clean PC it offers Microsoft's WSL/Ubuntu setup and then APT/DNF prerequisites only after consent. The default offline base needs no model; optional Ollama and the pinned AtomicChat model have separate prompts and a project-owned loopback/model-store path. The full Bot still runs inside Linux/WSL rather than as a native Windows rewrite. See [the Windows install, recovery and platform-coverage guide](docs/WINDOWS_INSTALL.md).
 
 Clone/download this repository and run **`sh install.sh`** for interactive drive
 selection. **Bot is the default**; browser/database-only mode generates a static
@@ -114,10 +114,13 @@ CLI JSON reports source locations, not an integrated chat UI.
 For an installer-guided, checksum-pinned option, `--fetch-model` prepares the
 exact **AtomicChat/LFM3-1.7B-Uncensored-GGUF** `AD-Q4_K_M` artifact through an
 existing compatible Ollama server, verifies every cached byte and runs a bounded
-CPU generation probe. It is generation-only, not an embedding model; lexical
-retrieval remains the source of evidence. See [model setup, license, USB and
-qualification limits](docs/MODEL_SETUP.md). No model is selected or downloaded
-by default, and failed setup is not reported as ready.
+CPU generation probe. The Windows/WSL assistant or an installed copy's
+`sh local-ai.sh setup` can instead offer Ollama from its official HTTPS installer
+and use a separate project-owned model store and loopback server, again only after
+explicit consent. The model is generation-only, not an embedding model; lexical
+retrieval remains the source of evidence. See [model setup, license, offline commands,
+USB and qualification limits](docs/MODEL_SETUP.md). No model is selected or
+downloaded by default, and failed setup is not reported as ready.
 
 Install [Ollama](https://ollama.com/) and download a model while online, checking
 its own license and disk requirements. Model downloads are **not** part of offline

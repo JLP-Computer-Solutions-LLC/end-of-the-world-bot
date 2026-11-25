@@ -8,7 +8,10 @@ This flow uses the **source you downloaded**, not the old pinned alpha.2 release
 Linux, POSIX sh, Python 3.11+ and SQLite FTS5 are required to install/prepare either
 mode. It is not a bootable OS and does not bundle Python, Ollama, models or manuals.
 No pip packages are required for installation, text retrieval, documents or the
-static browser. Existing Ollama/Open WebUI/services are never reconfigured.
+static browser. This `install.sh` route does not install Ollama or reconfigure
+existing Ollama/Open WebUI/services. The separate `local-ai.sh setup` helper can
+offer Ollama's official installer and a project-owned temporary server only after
+its own explicit prompts; see [model setup](MODEL_SETUP.md).
 
 ```sh
 git clone https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot.git
@@ -153,6 +156,14 @@ Ollama performs the explicitly approved Hugging Face transfer; the installed
 then makes a bounded CPU generation request. It does not use embeddings or make
 generated text into evidence. Database mode and automated USB placement reject
 this option. See [model setup and offline resume commands](MODEL_SETUP.md).
+
+On a complete installed copy, `sh local-ai.sh setup` is a separate guided path for
+users who also need Ollama installed. It asks before the official Ollama installer,
+uses `models/` and a project-owned temporary loopback server, verifies the same
+pinned artifact, and leaves the base search usable on failure. `sh local-ai.sh serve`
+starts that project-owned store for later offline use. It does not silently reuse
+an existing server or change its model directory; Ollama's separately approved
+installer may configure its own OS service.
 
 ## Optional model on USB
 
