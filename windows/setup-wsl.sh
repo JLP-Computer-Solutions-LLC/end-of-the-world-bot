@@ -75,7 +75,41 @@ No supported package manager was found. Install Python 3.11+ with SQLite FTS5
 and Poppler (pdftotext) using your distribution's official package sources.
 Ubuntu 24.04 LTS or newer is the recommended Windows/WSL choice. Then rerun setup.
 EOF
-  return 2
+  return 3
+}
+
+copy_missing() {
+  python3 -I -B - "$1" "$2" <<'PY'
+import os
+import shutil
+import sys
+with open(sys.argv[1], 'rb') as source:
+    fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, 'wb') as output:
+        shutil.copyfileobj(source, output)
+PY
+}
+
+restore_missing_optional_ai() {
+  for name in local-ai.sh model_setup.py; do
+    if [ -L "$DEST/$name" ]; then
+      echo "Refusing a symlinked optional-AI helper: $DEST/$name" >&2
+      return 1
+    elif [ ! -e "$DEST/$name" ]; then
+      if [ -L "$APP_SOURCE/$name" ] || [ ! -f "$APP_SOURCE/$name" ]; then
+        echo "The installed release cannot repair missing optional-AI helper: $name" >&2
+        return 1
+      fi
+      echo "Restoring only the missing optional-AI helper: $name"
+      if ! copy_missing "$APP_SOURCE/$name" "$DEST/$name"; then
+        echo "Could not restore $name. Existing files were kept; fix the reported error and rerun setup." >&2
+        return 1
+      fi
+    elif [ ! -f "$DEST/$name" ]; then
+      echo "Optional-AI helper is not a regular file: $DEST/$name" >&2
+      return 1
+    fi
+  done
 }
 
 printf '\nEnd of the World Bot - Windows/WSL setup\n'
@@ -95,6 +129,9 @@ EOF
     if [ "$package_status" -eq 2 ]; then
       echo "Setup stopped before changing Linux packages. Offline files were not installed."
       exit 2
+    elif [ "$package_status" -eq 3 ]; then
+      echo "Setup cannot install prerequisites automatically without APT or DNF; no package installation was attempted."
+      exit 3
     fi
     exit 1
   fi
@@ -127,6 +164,9 @@ EOF
     exit 1
   fi
   echo "Release $VERSION is already installed. Checking it without overwriting your files."
+  if ! restore_missing_optional_ai; then
+    exit 1
+  fi
 else
   echo "Installing the verified release into: $DEST"
   if ! (cd "$APP_SOURCE" && sh ./install.sh --dest "$DEST" --mode bot); then

@@ -12,6 +12,8 @@ import tempfile
 import textwrap
 import time
 import unittest
+import urllib.request
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,8 +70,11 @@ class WindowsInstallerPackaging(unittest.TestCase):
     def test_optional_ai_uses_bounded_trusted_sources_and_private_store(self):
         helper = (ROOT / 'local-ai.sh').read_text()
         self.assertIn('https://ollama.com/install.sh', helper)
-        self.assertIn("parsed.hostname != 'ollama.com'", helper)
+        self.assertIn("parsed.hostname == 'github.com'", helper)
+        self.assertIn("parsed.hostname == 'release-assets.githubusercontent.com'", helper)
         self.assertIn("parsed.scheme != 'https'", helper)
+        self.assertIn('/ollama/ollama/releases/latest/download/install.sh', helper)
+        self.assertIn('/ollama/ollama/releases/download/', helper)
         self.assertIn('1024 * 1024 + 1', helper)
         self.assertIn('OLLAMA_HOST="127.0.0.1:$PORT"', helper)
         self.assertIn('OLLAMA_MODELS="$ROOT/models"', helper)
@@ -77,6 +82,64 @@ class WindowsInstallerPackaging(unittest.TestCase):
         self.assertIn('kill "$SERVER_PID"', helper)
         self.assertIn('SERVER_LOG=$(mktemp "$ROOT/runtime/local-ai.XXXXXX")', helper)
         self.assertIn('ollama serve >>"$SERVER_LOG" 2>&1 &', helper)
+
+    def run_ollama_downloader(self, redirects, body=b'#!/bin/sh\n# synthetic fixture; never executed\n'):
+        helper = (ROOT / 'local-ai.sh').read_text()
+        marker = '"$PYTHON" -I -B - "$INSTALLER_DIR/install.sh" <<\'PY\'\n'
+        source = helper.split(marker, 1)[1].split('\nPY\n', 1)[0]
+        handlers = []
+
+        class Response:
+            status = 200
+            def __init__(self, url):
+                self.url = url
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return self.url
+            def read(self, limit):
+                return body[:limit]
+
+        class Opener:
+            def open(self, request, timeout):
+                self.timeout = timeout
+                handler = next(item for item in handlers if isinstance(item, urllib.request.HTTPRedirectHandler))
+                for target in redirects:
+                    request = handler.redirect_request(request, None, 302, '', {}, target)
+                return Response(request.full_url)
+
+        def build_opener(*args):
+            # urllib accepts handler classes and instantiates them.
+            handlers.extend(item() if isinstance(item, type) else item for item in args)
+            return Opener()
+
+        with tempfile.TemporaryDirectory(prefix='Ollama redirect fixture ') as temporary:
+            output = Path(temporary) / 'install.sh'
+            with patch('urllib.request.build_opener', side_effect=build_opener), \
+                    patch('sys.argv', ['embedded downloader', str(output)]):
+                exec(compile(source, 'local-ai.sh embedded downloader', 'exec'), {})
+            return output.read_bytes()
+
+    def test_ollama_downloader_accepts_only_official_release_chain(self):
+        latest = 'https://github.com/ollama/ollama/releases/latest/download/install.sh'
+        versioned = 'https://github.com/ollama/ollama/releases/download/v0.40.18/install.sh'
+        asset = 'https://release-assets.githubusercontent.com/github-production-release-asset/658928958/00bc7ecf-6768-4dd7-860f-87279e2d8b44?download=1'
+        body = self.run_ollama_downloader([latest, versioned, asset])
+        self.assertTrue(body.startswith(b'#!'))
+        self.assertIn(b'never executed', body)
+
+        invalid_chains = {
+            'repository root': ['https://github.com/ollama/ollama'],
+            'skipped GitHub release': [asset],
+            'wrong asset path': [latest, versioned, 'https://release-assets.githubusercontent.com/other/path?download=1'],
+            'HTTPS downgrade': [latest.replace('https:', 'http:')],
+            'post-asset redirect': [latest, versioned, asset, 'https://example.com/install.sh'],
+        }
+        for label, chain in invalid_chains.items():
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'trusted Ollama/GitHub'):
+                self.run_ollama_downloader(chain)
 
     def test_shell_entry_points_parse(self):
         for name in ('local-ai.sh', 'windows/setup-wsl.sh'):
@@ -281,6 +344,38 @@ class WslBaseHelper(unittest.TestCase):
         self.assertFalse(self.receipt.exists(), 'Rerun must not reinstall over the existing folder')
         self.assertEqual(sentinel.read_text(), 'synthetic user data\n')
 
+    def test_same_version_beta_install_repairs_only_missing_optional_helpers(self):
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        destination = self.home / '.local/share/end-of-world-bot/9.9.9-alpha.1'
+        (destination / 'local-ai.sh').unlink()
+        (destination / 'model_setup.py').unlink()
+        sentinel = destination / 'keep.txt'
+        sentinel.write_text('synthetic user data\n')
+        customized_launch = destination / 'launch.sh'
+        customized_launch.write_text('#!/bin/sh\n# user customization\n[ "${1:-}" = doctor ]\n')
+        self.receipt.unlink()
+
+        repaired = self.run_setup()
+        self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+        self.assertIn('Restoring only the missing optional-AI helper: local-ai.sh', repaired.stdout)
+        self.assertIn('Restoring only the missing optional-AI helper: model_setup.py', repaired.stdout)
+        self.assertEqual((destination / 'local-ai.sh').read_bytes(), (self.source / 'local-ai.sh').read_bytes())
+        self.assertEqual((destination / 'model_setup.py').read_bytes(), (self.source / 'model_setup.py').read_bytes())
+        self.assertEqual(sentinel.read_text(), 'synthetic user data\n')
+        self.assertIn('user customization', customized_launch.read_text())
+        self.assertFalse(self.receipt.exists())
+
+        # A later repair/rerun must not replace existing customized helpers.
+        for name in ('local-ai.sh', 'model_setup.py'):
+            with (destination / name).open('a') as stream:
+                stream.write('\n# customized existing helper\n')
+        before = {name: (destination / name).read_bytes() for name in ('local-ai.sh', 'model_setup.py')}
+        rerun = self.run_setup()
+        self.assertEqual(rerun.returncode, 0, rerun.stdout + rerun.stderr)
+        self.assertNotIn('Restoring only', rerun.stdout)
+        self.assertEqual(before, {name: (destination / name).read_bytes() for name in before})
+
     def test_missing_prerequisites_decline_does_not_call_package_manager(self):
         executable(self.bin / 'python3', '#!/bin/sh\nexit 1\n')
         apt_receipt = self.base / 'apt-called.txt'
@@ -290,6 +385,24 @@ class WslBaseHelper(unittest.TestCase):
         self.assertIn('Setup stopped before changing Linux packages', result.stdout)
         self.assertFalse(apt_receipt.exists())
         self.assertFalse(self.receipt.exists())
+
+    def test_unsupported_package_manager_is_not_a_consent_cancellation(self):
+        restricted = self.base / 'restricted command path'
+        restricted.mkdir()
+        for name in ('sh', 'cat', 'tr'):
+            (restricted / name).symlink_to(shutil.which(name))
+        executable(restricted / 'python3', '#!/bin/sh\nexit 1\n')
+        executable(restricted / 'pdftotext', '#!/bin/sh\nexit 0\n')
+        result = self.run_setup('\n', env=dict(self.env, PATH=str(restricted)))
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn('No supported package manager was found', result.stdout)
+        self.assertIn('without APT or DNF', result.stdout)
+        self.assertNotIn('stopped before changing Linux packages', result.stdout)
+        self.assertFalse(self.receipt.exists())
+
+        powershell = (ROOT / 'windows/setup-windows.ps1').read_text()
+        self.assertIn('} elseif ($code -eq 3) {', powershell)
+        self.assertIn('no supported APT or DNF package manager', powershell)
 
 
 if __name__ == '__main__':

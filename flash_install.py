@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -105,6 +106,8 @@ def main(root, arguments):
     p.add_argument('--mode', choices=['bot', 'database'], default='bot')
     p.add_argument('--models', choices=['host', 'usb'], default='host', help='Placement plan only; no model download or host configuration changes')
     p.add_argument('--fetch-model', action='store_true', help='Fetch, hash-verify and CPU-test the pinned AtomicChat LFM3 GGUF through an existing host Ollama server')
+    p.add_argument('--model-store', type=Path, help='Exact model store used by --ollama-url; required with --fetch-model')
+    p.add_argument('--ollama-url', help='Numeric loopback Ollama base URL paired with --model-store; required with --fetch-model')
     p.add_argument('--fetch-manuals', action='store_true', help='Explicitly fetch rights-eligible originals for personal noncommercial use; no models')
     p.add_argument('--confirm-target', help='For unattended drive installs, repeat the exact absolute NEW destination')
     p.add_argument('--dry-run', action='store_true', help='Verify and show plan; no writes or downloads')
@@ -147,6 +150,14 @@ def main(root, arguments):
         raise ValueError('USB model placement requires an explicitly selected drive')
     if a.models == 'usb' and a.fetch_model:
         raise ValueError('USB model download requires a separately managed Ollama process; run installed model_setup.py as documented instead')
+    if not a.fetch_model and (a.model_store is not None or a.ollama_url is not None):
+        raise ValueError('--model-store and --ollama-url are only used with --fetch-model')
+    if a.fetch_model:
+        import model_setup
+        if a.model_store is None or not a.ollama_url:
+            raise ValueError('--fetch-model requires an explicit --model-store and its matching numeric loopback --ollama-url; a service account model store is never guessed')
+        a.model_store = Path(os.path.abspath(a.model_store.expanduser()))
+        model_setup.endpoint(a.ollama_url)
     if drive:
         drive = validate_drive(drive, bool(a.simulate_drive))
     identity = (drive.stat().st_dev, drive.stat().st_ino) if drive else None
@@ -161,8 +172,9 @@ def main(root, arguments):
     plan = {'target': str(target), 'mode': a.mode, 'models': a.models, 'fetch_model': a.fetch_model, 'fetch_manuals': a.fetch_manuals,
             'simulation': bool(a.simulate_drive), 'dry_run': a.dry_run}
     if a.fetch_model:
-        import model_setup
         plan['model'] = model_setup.plan()
+        plan['model_store'] = str(a.model_store)
+        plan['ollama_url'] = a.ollama_url
     print(json.dumps(plan, indent=2))
     subprocess.run([sys.executable, '-I', '-B', str(root / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all'], check=True)
     if a.dry_run:
@@ -189,19 +201,27 @@ def main(root, arguments):
         if a.fetch_model:
             import model_setup
             config['model'] = {'reference': model_setup.MODEL.reference,
-                               'sha256': model_setup.MODEL.sha256, 'status': 'requested'}
+                               'sha256': model_setup.MODEL.sha256, 'status': 'requested',
+                               'model_store': str(a.model_store), 'ollama_url': a.ollama_url}
         (target / 'portable-install.json').write_text(json.dumps(config, indent=2) + '\n')
         if a.models == 'usb':
             (target / 'models').mkdir()
             (target / 'models/README.txt').write_text('Optional model storage only. No weights downloaded. See docs/FLASH_INSTALL.md. USB speed/latency matters. Configure only your own separately started Ollama process; never change an existing service.\n')
         if a.fetch_model:
-            command = [sys.executable, '-I', '-B', str(target / 'model_setup.py'), '--fetch', '--test']
+            command = [sys.executable, '-I', '-B', str(target / 'model_setup.py'), '--fetch', '--test',
+                       '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
             result = subprocess.run(command)
             status = 'ready' if result.returncode == 0 else ('cancelled' if result.returncode == 2 else 'setup_failed')
             config['model']['status'] = status
             (target / 'portable-install.json').write_text(json.dumps(config, indent=2) + '\n')
             if result.returncode:
-                print('Model setup did not complete; no substitute was selected. Search remains available. Resume with python3 -I -B model_setup.py --test after reviewing model-setup output.')
+                if result.returncode == 2:
+                    print('Model download cancelled; the AtomicChat model is not verified or ready. No substitute was selected. Search remains available.')
+                else:
+                    print('Model setup failed; the AtomicChat model is not verified or ready. Review the model-setup output above. No substitute was selected. Search remains available.')
+                resume = ['python3', '-I', '-B', 'model_setup.py', '--fetch', '--test',
+                          '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
+                print('From the installed folder, resume the download and test with: ' + shlex.join(resume))
         if a.fetch_manuals:
             result = subprocess.run([sys.executable, '-I', '-B', str(target / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all', '--fetch'])
             if result.returncode:
@@ -219,5 +239,6 @@ def main(root, arguments):
     if a.mode == 'bot':
         print('Workspace: workspace/. Optional AI: sh launch.sh ask QUESTION --model ALREADY_INSTALLED_MODEL')
         if a.fetch_model:
-            print('For the verified AtomicChat model, use the exact reference recorded in portable-install.json.')
+            if config['model']['status'] == 'ready':
+                print('AtomicChat model artifact and runtime verified. Use the exact reference in portable-install.json with the same Ollama model store and server.')
     print('This install command did not change service settings, Open WebUI data, or unrelated user files.')

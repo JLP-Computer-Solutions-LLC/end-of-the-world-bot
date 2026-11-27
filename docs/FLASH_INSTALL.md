@@ -106,6 +106,8 @@ the historical release. Options such as `--dry-run`, `--drive`, `--mode` and
 `--confirm-target` pass through, as does `--fetch-model`. Without `--from-source`, bootstrap retains its
 historical alpha.2 verification pins and release behavior; that release does not
 contain this new feature. Never replace historical hashes with branch hashes.
+When `--fetch-model` is selected, `--model-store` and `--ollama-url` also pass
+through and are required as an explicit matching pair.
 
 ## Scoped Bot documents and printing
 
@@ -155,7 +157,11 @@ Ollama performs the explicitly approved Hugging Face transfer; the installed
 `model_setup.py` independently verifies the Ollama manifest and complete blob,
 then makes a bounded CPU generation request. It does not use embeddings or make
 generated text into evidence. Database mode and automated USB placement reject
-this option. See [model setup and offline resume commands](MODEL_SETUP.md).
+this option. The exact server model store and numeric loopback URL must be
+supplied together; the installer never guesses a service account's cache.
+Cancelled or failed setup is not called verified and resumes with
+`--fetch --test`, not a test-only command. See [model setup and offline resume
+commands](MODEL_SETUP.md).
 
 On a complete installed copy, `sh local-ai.sh setup` is a separate guided path for
 users who also need Ollama installed. It asks before the official Ollama installer,

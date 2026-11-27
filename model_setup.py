@@ -57,6 +57,10 @@ RESPONSE_CAP = 65536
 MODEL_LAYER = 'application/vnd.ollama.image.model'
 
 
+class RepairableArtifactError(ValueError):
+    """The pinned manifest is valid, but its regular GGUF blob needs repair."""
+
+
 def plan(spec=MODEL):
     """Return public, secret-free provenance; this performs no I/O."""
     return {
@@ -124,12 +128,14 @@ def verify_artifact(store, spec=MODEL):
         except FileNotFoundError:
             continue
         present.append(candidate)
+    if not present:
+        raise RepairableArtifactError('Pinned Ollama GGUF blob is missing')
     if len(present) != 1:
         raise ValueError('Expected one unambiguous Ollama GGUF blob')
     fd, info = open_regular(present[0])
     with os.fdopen(fd, 'rb') as stream:
         if info.st_size != spec.size_bytes:
-            raise ValueError('Cached GGUF size differs from the pinned artifact')
+            raise RepairableArtifactError('Cached GGUF size differs from the pinned artifact')
         digest = hashlib.sha256()
         total = 0
         while True:
@@ -141,7 +147,7 @@ def verify_artifact(store, spec=MODEL):
                 raise ValueError('Cached GGUF exceeds the pinned artifact size')
             digest.update(chunk)
     if total != spec.size_bytes or digest.hexdigest() != spec.sha256:
-        raise ValueError('Cached GGUF checksum differs from the pinned artifact')
+        raise RepairableArtifactError('Cached GGUF checksum differs from the pinned artifact')
     return {'verified': True, 'size_bytes': total, 'sha256': digest.hexdigest(),
             'manifest': spec.manifest, 'task': 'text-generation', 'used_for_embeddings': False}
 
@@ -237,8 +243,10 @@ def main(argv=None):
         if args.fetch:
             try:
                 verified = verify_artifact(args.model_store, MODEL)
-            except FileNotFoundError:
-                pass
+            except (FileNotFoundError, RepairableArtifactError) as exc:
+                if isinstance(exc, RepairableArtifactError):
+                    print('The pinned manifest is present, but its GGUF blob is missing or damaged. '
+                          'Asking Ollama to repair that exact artifact without deleting other model-store data.')
             if verified is not None:
                 print('Pinned artifact already verified; no network request needed.')
             else:

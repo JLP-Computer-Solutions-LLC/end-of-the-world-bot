@@ -113,8 +113,10 @@ CLI JSON reports source locations, not an integrated chat UI.
 
 For an installer-guided, checksum-pinned option, `--fetch-model` prepares the
 exact **AtomicChat/LFM3-1.7B-Uncensored-GGUF** `AD-Q4_K_M` artifact through an
-existing compatible Ollama server, verifies every cached byte and runs a bounded
-CPU generation probe. The Windows/WSL assistant or an installed copy's
+existing compatible Ollama server. Its required `--model-store` and
+`--ollama-url` options explicitly pair that server with the cache used for
+free-space and complete-byte verification before a bounded CPU generation probe.
+The Windows/WSL assistant or an installed copy's
 `sh local-ai.sh setup` can instead offer Ollama from its official HTTPS installer
 and use a separate project-owned model store and loopback server, again only after
 explicit consent. The model is generation-only, not an embedding model; lexical

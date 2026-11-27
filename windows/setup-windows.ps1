@@ -90,6 +90,9 @@ try {
             } elseif ($code -eq 2) {
                 Write-Host ''
                 Write-Host 'Setup stopped at a consent prompt. No network approval was assumed; the offline base was not changed unless it already existed.' -ForegroundColor Yellow
+            } elseif ($code -eq 3) {
+                Write-Host ''
+                Write-Host 'This Linux distribution has no supported APT or DNF package manager. Install Python 3.11+ with SQLite FTS5 and Poppler from its official packages, then rerun Setup. No package installation was attempted.' -ForegroundColor Yellow
             } elseif ($code -eq 4) {
                 Write-Host ''
                 Write-Host 'Offline search is installed, but optional AI needs attention. Rerun Setup to retry AI only.' -ForegroundColor Yellow

@@ -34,7 +34,7 @@ Declining one step does not approve a later one.
 | Windows Setup EXE | Project GitHub release, checked against `SHA256SUMS` | Copies verified project files under `%LOCALAPPDATA%\Programs\EndOfWorldBot`; per-user only |
 | WSL and Ubuntu | Microsoft's inbox `wsl.exe --install -d Ubuntu` | Uses Windows Administrator approval and the Internet; enables Microsoft WSL features and may restart Windows |
 | Python, SQLite/FTS5, Poppler and certificates | The selected Linux distribution's configured APT or DNF repositories | May ask for your Linux password; installs the displayed system packages |
-| Ollama, only if optional AI is selected | `https://ollama.com/install.sh`, fetched over HTTPS and saved before execution | Ollama's own installer downloads its runtime and may request privilege or configure its service; review its MIT license |
+| Ollama, only if optional AI is selected | `https://ollama.com/install.sh`, fetched over HTTPS through only its official GitHub release redirect chain and saved before execution | Ollama's own installer downloads its runtime and may request privilege or configure its service; review its MIT license |
 | AtomicChat model, only if optional AI is selected | The exact Hugging Face artifact through Ollama | Downloads about 1.13 GB into the project-owned model folder after another prompt |
 
 The project pins the model's exact filename, revision, byte size, and SHA-256 and
@@ -57,6 +57,12 @@ a source installation. It installs into Ubuntu/WSL at:
 A `current` link is created when that name is available or already belongs to this
 application. An unrelated existing file or link is kept and the versioned path is
 shown instead. Existing installations and documents are not overwritten.
+
+When a rerun finds an older same-version beta installation without the optional
+AI helpers, setup restores only missing `local-ai.sh` and `model_setup.py` files
+from the verified release. It does not overwrite existing helpers, customized
+files, documents, indexes or models. Symlinked or non-regular helper paths are
+refused rather than followed or replaced.
 
 Open Ubuntu and use the displayed versioned path, or substitute `current`:
 
@@ -130,6 +136,11 @@ sh local-ai.sh setup
 
 - **Cancelled / exit 2:** no consent was given for the displayed step. Nothing was
   downloaded for that step. You can run Setup again.
+- **Unsupported Linux packages / exit 3:** neither APT nor DNF is available.
+  This is not a consent cancellation and no package installation was attempted.
+  Install Python 3.11+ with SQLite FTS5 and Poppler from that distribution's
+  official packages, then run Setup again. Ubuntu 24.04 LTS or newer remains the
+  supported, recommended WSL choice.
 - **Optional AI failed / exit 4:** the offline base installation succeeded. Search
   remains usable. Read the Ollama/model error and rerun Setup to retry only AI.
 - **WSL asks for a restart or Ubuntu first-run setup:** finish that Microsoft/Ubuntu
@@ -141,8 +152,11 @@ sh local-ai.sh setup
   that server uses. Stop only your own project server with Ctrl+C before model
   setup, or follow the port-override example above. Do not stop an unrelated
   service just to make the installer pass.
-- **Model verification fails:** no other model is substituted. Existing cached
-  files are retained; fix the reported runtime/download issue and rerun
+- **Model verification fails:** no other model is substituted. A missing or
+  damaged regular GGUF blob with a valid pinned manifest can be repaired by an
+  explicitly approved Ollama pull on rerun. Wrong manifests, ambiguous blobs,
+  symlinks and non-regular entries still fail without a pull; unrelated cached
+  files are not deleted. Fix the reported runtime/download issue and rerun
   `sh local-ai.sh setup`.
 - **Python is still too old:** use current Ubuntu 24.04 LTS or newer, or install a
   trusted Python 3.11+ with SQLite FTS5. The assistant does not silently select a

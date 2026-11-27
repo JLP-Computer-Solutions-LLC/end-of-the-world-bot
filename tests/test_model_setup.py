@@ -97,11 +97,72 @@ class ModelArtifact(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
         with patch.object(model_setup, 'MODEL', self.spec), \
                 patch('network_permission.ask', return_value=True), \
+                patch('model_setup.shutil.which', return_value='/usr/bin/ollama'), \
                 patch('model_setup.subprocess.run', side_effect=pull):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = model_setup.main(['--fetch', '--model-store', str(self.store)])
         self.assertEqual(result, 0)
         self.assertEqual(commands, [['ollama', 'pull', self.spec.reference]])
+
+    def test_fetch_repairs_missing_or_damaged_blob_without_deleting_other_data(self):
+        for state in ('missing', 'damaged'):
+            with self.subTest(state=state):
+                self.store = Path(self.tmp.name) / state / 'models'
+                manifest, blob = self.make_artifact()
+                original_manifest = manifest.read_bytes()
+                unrelated = self.store / 'blobs' / 'unrelated-model-data'
+                unrelated.write_bytes(b'keep this synthetic cache entry')
+                if state == 'missing':
+                    blob.unlink()
+                else:
+                    blob.write_bytes(b'X' * len(self.payload))
+                commands = []
+
+                def repair(command, **kwargs):
+                    commands.append(command)
+                    # Ollama owns restoration of its cache; this test double does
+                    # not remove the manifest or any unrelated store entry.
+                    blob.write_bytes(self.payload)
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch.object(model_setup, 'MODEL', self.spec), \
+                        patch('network_permission.ask', return_value=True), \
+                        patch('model_setup.shutil.which', return_value='/usr/bin/ollama'), \
+                        patch('model_setup.subprocess.run', side_effect=repair), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    result = model_setup.main(['--fetch', '--model-store', str(self.store)])
+                self.assertEqual(result, 0)
+                self.assertEqual(commands, [['ollama', 'pull', self.spec.reference]])
+                self.assertEqual(blob.read_bytes(), self.payload)
+                self.assertEqual(manifest.read_bytes(), original_manifest)
+                self.assertEqual(unrelated.read_bytes(), b'keep this synthetic cache entry')
+
+    def test_fetch_never_pulls_past_manifest_or_symlink_guards(self):
+        for state in ('wrong-manifest', 'symlink'):
+            with self.subTest(state=state):
+                self.store = Path(self.tmp.name) / state / 'models'
+                manifest, blob = self.make_artifact()
+                outside = Path(self.tmp.name) / (state + '-outside.gguf')
+                if state == 'wrong-manifest':
+                    data = json.loads(manifest.read_text())
+                    data['layers'][1]['digest'] = 'sha256:' + '0' * 64
+                    manifest.write_text(json.dumps(data))
+                else:
+                    blob.rename(outside)
+                    outside.write_bytes(b'private synthetic sentinel')
+                    blob.symlink_to(outside)
+                with patch.object(model_setup, 'MODEL', self.spec), \
+                        patch('network_permission.ask', return_value=True) as ask, \
+                        patch('model_setup.subprocess.run') as pull, \
+                        contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    result = model_setup.main(['--fetch', '--model-store', str(self.store)])
+                self.assertEqual(result, 1)
+                ask.assert_not_called()
+                pull.assert_not_called()
+                if state == 'symlink':
+                    self.assertTrue(blob.is_symlink())
+                    self.assertEqual(outside.read_bytes(), b'private synthetic sentinel')
 
     def test_cancel_happens_before_ollama_pull(self):
         with patch('network_permission.ask', return_value=False), \

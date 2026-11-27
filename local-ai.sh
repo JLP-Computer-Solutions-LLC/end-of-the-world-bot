@@ -85,24 +85,52 @@ download_ollama_installer() {
   INSTALLER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/eotw-ollama-install.XXXXXX")
   "$PYTHON" -I -B - "$INSTALLER_DIR/install.sh" <<'PY'
 import sys
+import re
 import urllib.parse
 import urllib.request
 
 url = 'https://ollama.com/install.sh'
-class SameHostHttps(urllib.request.HTTPRedirectHandler):
+
+def installer_location(value):
+    parsed = urllib.parse.urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if (parsed.scheme != 'https' or parsed.username or parsed.password or
+            parsed.fragment or port not in (None, 443)):
+        return None
+    if (parsed.hostname == 'ollama.com' and parsed.path == '/install.sh' and
+            not parsed.query):
+        return 'source'
+    if parsed.hostname == 'github.com' and not parsed.query:
+        if parsed.path == '/ollama/ollama/releases/latest/download/install.sh':
+            return 'latest'
+        if re.fullmatch(r'/ollama/ollama/releases/download/[A-Za-z0-9][A-Za-z0-9._-]*/install[.]sh', parsed.path):
+            return 'versioned'
+    if (parsed.hostname == 'release-assets.githubusercontent.com' and parsed.query and
+            re.fullmatch(r'/github-production-release-asset/[0-9]+/[0-9A-Fa-f-]+', parsed.path)):
+        return 'asset'
+    return None
+
+class OfficialInstallerHttps(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urllib.parse.urlsplit(newurl)
-        if (parsed.scheme != 'https' or parsed.hostname != 'ollama.com' or
-                parsed.username or parsed.password):
-            raise ValueError('Ollama installer redirect left the trusted HTTPS origin')
+        current = installer_location(req.full_url)
+        target = installer_location(newurl)
+        allowed = {
+            'source': {'latest'},
+            'latest': {'versioned', 'asset'},
+            'versioned': {'asset'},
+        }
+        if target not in allowed.get(current, set()):
+            raise ValueError('Ollama installer redirect left the trusted Ollama/GitHub HTTPS release chain')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), SameHostHttps)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OfficialInstallerHttps)
 request = urllib.request.Request(url, headers={'User-Agent': 'EndOfWorldBot-optional-setup'})
 with opener.open(request, timeout=30) as response:
-    final = urllib.parse.urlsplit(response.geturl())
-    if response.status != 200 or final.scheme != 'https' or final.hostname != 'ollama.com':
-        raise ValueError('Ollama installer did not come from the expected HTTPS origin')
+    if response.status != 200 or installer_location(response.geturl()) is None:
+        raise ValueError('Ollama installer did not come from the expected official GitHub release chain')
     body = response.read(1024 * 1024 + 1)
 if len(body) > 1024 * 1024 or not body.startswith(b'#!'):
     raise ValueError('Ollama installer response was not a bounded shell script')

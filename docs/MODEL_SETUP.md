@@ -33,8 +33,9 @@ sh local-ai.sh setup
 ```
 
 The default answer is No. If Ollama is missing, the helper displays and asks
-before fetching `https://ollama.com/install.sh` over same-host HTTPS, saving the
-bounded script before running it. The project does not pin Ollama's installer;
+before fetching `https://ollama.com/install.sh` over HTTPS through only the
+official Ollama-to-GitHub release redirect chain, saving the bounded script
+before running it. The project does not pin Ollama's installer;
 its separate installer can download the runtime, request privilege and configure
 its own service. The base installer and model-only `model_setup.py` do not make
 those changes.
@@ -61,22 +62,36 @@ process cleanup, not the real Ollama installer, model download or Windows host.
 
 ## Host installation through the flash installer
 
-Preview without writes or network:
+Use the exact store of a compatible server you manage. For example, start a
+separate server in one terminal (choose another free numeric loopback port if
+needed):
 
 ```sh
-sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model --dry-run
+export OLLAMA_MODELS="$HOME/.local/share/end-of-world-bot/ollama-models"
+export OLLAMA_HOST=127.0.0.1:11435
+ollama serve
 ```
 
-Then use the printed new destination and normal confirmation requirements:
+Preview in a second terminal without writes or downloads, then use the printed
+new destination and normal confirmation requirements:
 
 ```sh
-sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model
+MODEL_STORE="$HOME/.local/share/end-of-world-bot/ollama-models"
+OLLAMA_URL=http://127.0.0.1:11435
+sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model \
+  --model-store "$MODEL_STORE" --ollama-url "$OLLAMA_URL" --dry-run
+sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model \
+  --model-store "$MODEL_STORE" --ollama-url "$OLLAMA_URL"
 ```
 
 An interactive install asks a separate default-No model question. `--fetch-model`
 requires Bot mode and host model placement. The installer invokes the equivalent
-of `model_setup.py --fetch --test`; a network permission prompt is still required.
-Non-interactive input, EOF or any answer other than yes cancels the download.
+of `model_setup.py --fetch --test`; both `--model-store` and `--ollama-url` are
+required so verification and free-space checks cannot accidentally use your
+login account's `~/.ollama/models` while a service account receives the pull.
+Supply those options before an interactive install if you intend to accept its
+model question. A network permission prompt is still required. Non-interactive
+input, EOF or any answer other than yes cancels the download.
 
 For this `install.sh --fetch-model` route, Ollama must already be installed and
 running on numeric loopback. This route does not install Ollama, start or
@@ -85,8 +100,10 @@ separate, explicitly approved `local-ai.sh setup` route above does install Ollam
 when requested and manages its own temporary loopback process.) Ollama's documented
 Hugging Face integration fetches the exact full filename. The setup then
 independently reads the Ollama manifest and hashes the complete cached GGUF blob.
-Missing, changed, ambiguous or symlinked artifacts fail verification; existing
-data is not deleted to force success.
+With `--fetch`, a valid pinned manifest with an absent or damaged regular blob
+can be repaired by an Ollama pull. Wrong manifests, ambiguous blobs and
+non-regular or symlinked entries still fail without a pull. Existing manifests
+and unrelated model-store data are not deleted to force success.
 
 After artifact verification, a bounded CPU `/api/chat` request checks actual LFM3
 generation with a 2,048-token context and at most 16 output tokens. This probe
@@ -95,8 +112,10 @@ LFM3 support therefore fails instead of being reported ready. LFM3 support was
 added to llama.cpp in upstream PR #31252; a compatible Ollama build is required.
 
 `portable-install.json` records the exact reference, expected SHA-256 and one of
-`ready`, `cancelled` or `setup_failed`. A failed optional model setup leaves the
-new installation and lexical search usable; it is not silently marked ready.
+`ready`, `cancelled` or `setup_failed`, plus the explicit model store and server.
+A cancelled or failed optional model setup leaves the new installation and
+lexical search usable; it is not described as verified or ready. Its resume
+instruction repeats `--fetch --test` and the same explicit store/server pair.
 
 Once ready, use the exact local reference offline:
 
@@ -120,10 +139,11 @@ python3 -I -B model_setup.py --fetch --test
 python3 -I -B model_setup.py
 ```
 
-The default model store is `$OLLAMA_MODELS` when set, otherwise
-`~/.ollama/models`, and the default server is `http://127.0.0.1:11434`.
-Use `--model-store` and `--ollama-url` when your separately managed server uses
-different loopback settings. Remote hosts, credentials, URL paths and HTTPS are
+For standalone `model_setup.py`, the default model store is `$OLLAMA_MODELS`
+when set, otherwise `~/.ollama/models`, and the default server is
+`http://127.0.0.1:11434`. Use those defaults only when that server actually
+uses that store. Otherwise pass `--model-store` and `--ollama-url` together, as
+in the examples above. Remote hosts, credentials, URL paths and HTTPS are
 rejected by the bounded probe. Model-store free space must cover the artifact
 plus a 256 MiB safety margin before a new pull.
 

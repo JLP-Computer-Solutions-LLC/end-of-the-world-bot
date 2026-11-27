@@ -25,6 +25,8 @@ class FlashInstall(unittest.TestCase):
         self.drive = self.base / 'simulated USB'
         self.drive.mkdir()
         self.target = self.drive / 'Offline Bot'
+        self.model_store = self.base / 'explicit Ollama model store'
+        self.ollama_url = 'http://127.0.0.1:11435'
         self.env = dict(os.environ, HOME=str(self.base / 'synthetic home'), PYTHON=sys.executable)
         Path(self.env['HOME']).mkdir()
 
@@ -37,6 +39,9 @@ class FlashInstall(unittest.TestCase):
 
     def args(self):
         return ['--simulate-drive', self.drive, '--dest', self.target]
+
+    def model_args(self):
+        return ['--model-store', self.model_store, '--ollama-url', self.ollama_url]
 
     def test_bot_default_and_database(self):
         for mode in ('bot', 'database'):
@@ -67,42 +72,66 @@ class FlashInstall(unittest.TestCase):
         before = list(self.base.rglob('*'))
         self.run_install(*self.args(), '--dry-run', '--mode', 'database', '--fetch-manuals')
         self.assertEqual(list(self.base.rglob('*')), before)
-        output = self.run_install(*self.args(), '--dry-run', '--fetch-model')
+        output = self.run_install(*self.args(), '--dry-run', '--fetch-model', *self.model_args())
         self.assertIn('AtomicChat/LFM3-1.7B-Uncensored-GGUF', output.stdout)
         self.assertIn('b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d', output.stdout)
+        self.assertIn(str(self.model_store), output.stdout)
+        self.assertIn(self.ollama_url, output.stdout)
         self.assertEqual(list(self.base.rglob('*')), before)
         self.run_install(*self.args(), '--confirm-target', 'wrong', ok=False)
         self.assertFalse(self.target.exists())
 
     def test_model_fetch_rejects_database_and_automated_usb_profiles(self):
-        self.run_install(*self.args(), '--mode', 'database', '--fetch-model', '--dry-run', ok=False)
-        self.run_install(*self.args(), '--models', 'usb', '--fetch-model', '--dry-run', ok=False)
+        self.run_install(*self.args(), '--mode', 'database', '--fetch-model', *self.model_args(), '--dry-run', ok=False)
+        self.run_install(*self.args(), '--models', 'usb', '--fetch-model', *self.model_args(), '--dry-run', ok=False)
         self.assertFalse(self.target.exists())
+
+    def test_model_fetch_requires_explicit_paired_store_and_server(self):
+        result = self.run_install(*self.args(), '--fetch-model', '--dry-run', ok=False)
+        self.assertIn('requires an explicit --model-store', result.stderr)
+        self.run_install(*self.args(), '--model-store', self.model_store, '--dry-run', ok=False)
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.model_store.exists())
 
     def test_explicit_model_fetch_records_verified_runtime_status(self):
         calls = []
         def setup(command, **kwargs):
             calls.append(command)
             return subprocess.CompletedProcess(command, 0)
-        with patch('flash_install.subprocess.run', side_effect=setup), patch('sys.stdout', new_callable=io.StringIO):
-            flash_install.main(ROOT, [*map(str, self.args()), '--fetch-model', '--confirm-target', str(self.target)])
-        model_command = next(command for command in calls if str(command[-1]) == '--test')
-        self.assertEqual(model_command[-2:], ['--fetch', '--test'])
+        output = io.StringIO()
+        with patch('flash_install.subprocess.run', side_effect=setup), patch('sys.stdout', output):
+            flash_install.main(ROOT, [*map(str, self.args()), '--fetch-model', *map(str, self.model_args()), '--confirm-target', str(self.target)])
+        model_command = next(command for command in calls if '--fetch' in command)
+        self.assertEqual(model_command[-6:], ['--fetch', '--test', '--model-store', str(self.model_store), '--ollama-url', self.ollama_url])
         self.assertTrue(model_command[3].endswith('model_setup.py'))
         config = json.loads((self.target / 'portable-install.json').read_text())
         self.assertEqual(config['model'], {
             'reference': 'hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf',
             'sha256': 'b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d',
             'status': 'ready',
+            'model_store': str(self.model_store),
+            'ollama_url': self.ollama_url,
         })
+        self.assertIn('artifact and runtime verified', output.getvalue())
 
     def test_cancelled_or_failed_model_setup_is_not_claimed_ready(self):
         for code, status in ((2, 'cancelled'), (1, 'setup_failed')):
             self.target = self.drive / status
-            with patch('flash_install.subprocess.run', return_value=subprocess.CompletedProcess([], code)), patch('sys.stdout', new_callable=io.StringIO):
-                flash_install.main(ROOT, [*map(str, self.args()), '--fetch-model', '--confirm-target', str(self.target)])
+            output = io.StringIO()
+            with patch('flash_install.subprocess.run', return_value=subprocess.CompletedProcess([], code)), patch('sys.stdout', output):
+                flash_install.main(ROOT, [*map(str, self.args()), '--fetch-model', *map(str, self.model_args()), '--confirm-target', str(self.target)])
             config = json.loads((self.target / 'portable-install.json').read_text())
             self.assertEqual(config['model']['status'], status)
+            message = output.getvalue()
+            self.assertIn('not verified or ready', message)
+            self.assertIn('--fetch --test', message)
+            self.assertIn(str(self.model_store), message)
+            self.assertIn(self.ollama_url, message)
+            self.assertNotIn('artifact and runtime verified.', message)
+            if code == 2:
+                self.assertIn('Model download cancelled', message)
+            else:
+                self.assertIn('Model setup failed', message)
 
     def test_optional_usb_models_are_empty_and_explicit(self):
         output = self.run_install(*self.args(), '--models', 'usb', '--confirm-target', self.target)
