@@ -15,7 +15,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-VERSION = '0.1.0-beta.1'
+VERSION = '0.1.0-beta.2'
 BASE = 'https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/download/v' + VERSION + '/'
 
 

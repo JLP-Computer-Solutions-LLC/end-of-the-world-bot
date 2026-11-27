@@ -1,4 +1,4 @@
-# End of the World Bot — Linux portable alpha
+# End of the World Bot — Linux portable beta
 
 ## New: interactive flash installation from current source
 
@@ -16,14 +16,14 @@ on the host. Preview with `sh install.sh --interactive --dry-run`.
 See [the complete flash installation guide](docs/FLASH_INSTALL.md) for confirmation,
 manual-content choices, confined documents/printing, USB model limits and clean-room
 verification. Existing files/services are preserved. No models or manuals are bundled.
-The release commands below still target alpha.3, not this new flow.
+The release commands below target beta.2; current-source qualification limits still apply.
 
 **Preparing a USB from Windows?** Follow the [PowerShell copy guide](docs/WINDOWS_USB.md).
 It creates a new non-bootable data folder, not a Windows Bot installation. Only
 a separately prepared `reference.html` can be read/searched/printed on Windows;
 Bot runtime and content indexing remain Linux-only.
 
-Version **0.1.0-beta.1**. A local document search tool with source excerpts and
+Version **0.1.0-beta.2**. A local document search tool with source excerpts and
 file/page citations. This download includes a working installer, portable launcher,
 and complete GPL-3.0-only application source. It is **not a bootable operating
 system, bundled AI appliance, or universal installer**. No Python runtime, pip
@@ -54,7 +54,7 @@ To choose an already-installed Python, use `PYTHON=/path/to/python3 sh launch.sh
 ## Open the download
 
 Download the versioned `linux-python.zip` and `SHA256SUMS` from the
-[GitHub release](https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/tag/v0.1.0-beta.1).
+[GitHub release](https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/tag/v0.1.0-beta.2).
 Verify the ZIP before extraction from the folder containing both files:
 
 ```sh
@@ -62,7 +62,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 Ensure the ZIP itself reports `OK`. Extract with your file manager or
-`python3 -m zipfile -e end-of-the-world-bot-0.1.0-beta.1-linux-python.zip .`.
+`python3 -m zipfile -e end-of-the-world-bot-0.1.0-beta.2-linux-python.zip .`.
 Open a terminal inside the extracted folder. These instructions always use `sh`
 so executable permission bits are unnecessary on FAT or a `noexec` flash drive:
 
@@ -84,11 +84,11 @@ Do not make symlinks for application or library directories.
 ## Option B: install a local copy without the flash wizard
 
 ```sh
-sh install.sh --dest "$HOME/.local/share/end-of-world-bot/0.1.0-beta.1"
+sh install.sh --dest "$HOME/.local/share/end-of-world-bot/0.1.0-beta.2"
 ```
 
 This copies the verified application into
-`~/.local/share/end-of-world-bot/0.1.0-beta.1` and creates an empty `library/guides/`.
+`~/.local/share/end-of-world-bot/0.1.0-beta.2` and creates an empty `library/guides/`.
 Open a terminal in that folder and use `sh launch.sh ...` there. For a different
 **new** folder (including a flash-drive folder), use:
 
