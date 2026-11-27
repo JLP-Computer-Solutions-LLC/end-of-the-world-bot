@@ -81,13 +81,15 @@ class ModelArtifact(unittest.TestCase):
             model_setup.verify_artifact(self.store, self.spec)
 
     def test_existing_verified_artifact_needs_no_network(self):
-        self.make_artifact()
+        _, blob = self.make_artifact()
         with patch.object(model_setup, 'MODEL', self.spec), \
                 patch('network_permission.ask', side_effect=AssertionError('network prompt')), \
                 patch('model_setup.subprocess.run', side_effect=AssertionError('pull')):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = model_setup.main(['--fetch', '--model-store', str(self.store)])
         self.assertEqual(result, 0)
+        self.assertEqual(blob.read_bytes(), self.payload)
+        self.assertEqual(list(blob.parent.glob(blob.name + '.damaged-backup*')), [])
 
     def test_fetch_uses_exact_reference_then_verifies(self):
         commands = []
@@ -112,16 +114,19 @@ class ModelArtifact(unittest.TestCase):
                 original_manifest = manifest.read_bytes()
                 unrelated = self.store / 'blobs' / 'unrelated-model-data'
                 unrelated.write_bytes(b'keep this synthetic cache entry')
+                damaged = b'X' * len(self.payload)
                 if state == 'missing':
                     blob.unlink()
                 else:
-                    blob.write_bytes(b'X' * len(self.payload))
+                    blob.write_bytes(damaged)
                 commands = []
 
                 def repair(command, **kwargs):
                     commands.append(command)
-                    # Ollama owns restoration of its cache; this test double does
-                    # not remove the manifest or any unrelated store entry.
+                    if blob.exists():
+                        # Real Ollama treats an existing blob path as a cache hit,
+                        # even when its bytes do not match the requested digest.
+                        return subprocess.CompletedProcess(command, 0)
                     blob.write_bytes(self.payload)
                     return subprocess.CompletedProcess(command, 0)
 
@@ -136,6 +141,72 @@ class ModelArtifact(unittest.TestCase):
                 self.assertEqual(blob.read_bytes(), self.payload)
                 self.assertEqual(manifest.read_bytes(), original_manifest)
                 self.assertEqual(unrelated.read_bytes(), b'keep this synthetic cache entry')
+                backups = list(blob.parent.glob(blob.name + '.damaged-backup*'))
+                if state == 'damaged':
+                    self.assertEqual(len(backups), 1)
+                    self.assertEqual(backups[0].read_bytes(), damaged)
+                else:
+                    self.assertEqual(backups, [])
+
+    def test_failed_repair_retains_backup_and_retry_uses_a_new_one(self):
+        manifest, blob = self.make_artifact()
+        original_manifest = manifest.read_bytes()
+        unrelated = self.store / 'blobs' / 'unrelated-model-data'
+        unrelated.write_bytes(b'keep this synthetic cache entry')
+        damaged = b'X' * len(self.payload)
+        partial = b'partial download'
+        blob.write_bytes(damaged)
+        attempts = 0
+
+        def pull(command, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if blob.exists():
+                return subprocess.CompletedProcess(command, 0)
+            if attempts == 1:
+                blob.write_bytes(partial)
+                return subprocess.CompletedProcess(command, 1)
+            blob.write_bytes(self.payload)
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(model_setup, 'MODEL', self.spec), \
+                patch('network_permission.ask', return_value=True), \
+                patch('model_setup.shutil.which', return_value='/usr/bin/ollama'), \
+                patch('model_setup.subprocess.run', side_effect=pull), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            first = model_setup.main(['--fetch', '--model-store', str(self.store)])
+            self.assertEqual(first, 1)
+            self.assertEqual(blob.read_bytes(), partial)
+            backups = list(blob.parent.glob(blob.name + '.damaged-backup*'))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_bytes(), damaged)
+
+            second = model_setup.main(['--fetch', '--model-store', str(self.store)])
+            self.assertEqual(second, 0)
+
+        self.assertEqual(attempts, 2)
+        self.assertEqual(blob.read_bytes(), self.payload)
+        backups = list(blob.parent.glob(blob.name + '.damaged-backup*'))
+        self.assertEqual(len(backups), 2)
+        self.assertCountEqual([backup.read_bytes() for backup in backups], [damaged, partial])
+        self.assertEqual(manifest.read_bytes(), original_manifest)
+        self.assertEqual(unrelated.read_bytes(), b'keep this synthetic cache entry')
+
+    def test_cancel_keeps_damaged_blob_in_place(self):
+        _, blob = self.make_artifact()
+        damaged = b'X' * len(self.payload)
+        blob.write_bytes(damaged)
+        with patch.object(model_setup, 'MODEL', self.spec), \
+                patch('network_permission.ask', return_value=False), \
+                patch('model_setup.shutil.which', return_value='/usr/bin/ollama'), \
+                patch('model_setup.subprocess.run') as pull, \
+                contextlib.redirect_stdout(io.StringIO()):
+            result = model_setup.main(['--fetch', '--model-store', str(self.store)])
+        self.assertEqual(result, 2)
+        pull.assert_not_called()
+        self.assertEqual(blob.read_bytes(), damaged)
+        self.assertEqual(list(blob.parent.glob(blob.name + '.damaged-backup*')), [])
 
     def test_fetch_never_pulls_past_manifest_or_symlink_guards(self):
         for state in ('wrong-manifest', 'symlink'):

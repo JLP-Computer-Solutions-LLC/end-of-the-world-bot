@@ -60,6 +60,10 @@ MODEL_LAYER = 'application/vnd.ollama.image.model'
 class RepairableArtifactError(ValueError):
     """The pinned manifest is valid, but its regular GGUF blob needs repair."""
 
+    def __init__(self, message, blob=None):
+        super().__init__(message)
+        self.blob = blob
+
 
 def plan(spec=MODEL):
     """Return public, secret-free provenance; this performs no I/O."""
@@ -135,7 +139,7 @@ def verify_artifact(store, spec=MODEL):
     fd, info = open_regular(present[0])
     with os.fdopen(fd, 'rb') as stream:
         if info.st_size != spec.size_bytes:
-            raise RepairableArtifactError('Cached GGUF size differs from the pinned artifact')
+            raise RepairableArtifactError('Cached GGUF size differs from the pinned artifact', present[0])
         digest = hashlib.sha256()
         total = 0
         while True:
@@ -147,9 +151,40 @@ def verify_artifact(store, spec=MODEL):
                 raise ValueError('Cached GGUF exceeds the pinned artifact size')
             digest.update(chunk)
     if total != spec.size_bytes or digest.hexdigest() != spec.sha256:
-        raise RepairableArtifactError('Cached GGUF checksum differs from the pinned artifact')
+        raise RepairableArtifactError('Cached GGUF checksum differs from the pinned artifact', present[0])
     return {'verified': True, 'size_bytes': total, 'sha256': digest.hexdigest(),
             'manifest': spec.manifest, 'task': 'text-generation', 'used_for_embeddings': False}
+
+
+def preserve_damaged_blob(blob):
+    """Move a known damaged regular blob aside without overwriting any backup."""
+    blob = Path(blob)
+    fd, info = open_regular(blob)
+    try:
+        index = 0
+        while True:
+            suffix = '.damaged-backup' + (f'-{index}' if index else '')
+            backup = blob.with_name(blob.name + suffix)
+            try:
+                os.link(blob, backup, follow_symlinks=False)
+            except FileExistsError:
+                index += 1
+                continue
+            try:
+                current = os.lstat(blob)
+                preserved = os.lstat(backup)
+                identity = (info.st_dev, info.st_ino)
+                if ((current.st_dev, current.st_ino) != identity or
+                        (preserved.st_dev, preserved.st_ino) != identity or
+                        not stat.S_ISREG(preserved.st_mode)):
+                    raise ValueError('Pinned GGUF blob changed before it could be preserved')
+                os.unlink(blob)
+            except BaseException:
+                os.unlink(backup)
+                raise
+            return backup
+    finally:
+        os.close(fd)
 
 
 def endpoint(url):
@@ -240,11 +275,13 @@ def main(argv=None):
     try:
         target, host = endpoint(args.ollama_url)
         verified = None
+        damaged_blob = None
         if args.fetch:
             try:
                 verified = verify_artifact(args.model_store, MODEL)
             except (FileNotFoundError, RepairableArtifactError) as exc:
                 if isinstance(exc, RepairableArtifactError):
+                    damaged_blob = exc.blob
                     print('The pinned manifest is present, but its GGUF blob is missing or damaged. '
                           'Asking Ollama to repair that exact artifact without deleting other model-store data.')
             if verified is not None:
@@ -258,6 +295,9 @@ def main(argv=None):
                 if not ask('fetch the displayed 1.13 GB safety-ablated AtomicChat LFM3 GGUF from Hugging Face through Ollama. Review its LFM Open License v1.0 before use.'):
                     print('Model download cancelled; no model-store write was requested.')
                     return 2
+                if damaged_blob is not None:
+                    backup = preserve_damaged_blob(damaged_blob)
+                    print(f'Preserved the damaged pinned blob at {backup} before requesting the pull.')
                 env = dict(os.environ, OLLAMA_HOST=host)
                 result = subprocess.run(['ollama', 'pull', MODEL.reference], env=env, check=False)
                 if result.returncode:
