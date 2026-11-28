@@ -105,9 +105,9 @@ def main(root, arguments):
     p.add_argument('--local', action='store_true', help='Explicitly use the legacy versioned user-local destination')
     p.add_argument('--mode', choices=['bot', 'database'], default='bot')
     p.add_argument('--models', choices=['host', 'usb'], default='host', help='Placement plan only; no model download or host configuration changes')
-    p.add_argument('--fetch-model', action='store_true', help='Fetch, hash-verify and CPU-test the pinned AtomicChat LFM3 GGUF through an existing host Ollama server')
-    p.add_argument('--model-store', type=Path, help='Exact model store used by --ollama-url; required with --fetch-model')
-    p.add_argument('--ollama-url', help='Numeric loopback Ollama base URL paired with --model-store; required with --fetch-model')
+    p.add_argument('--fetch-model', action='store_true', help='Fetch, hash-verify and CPU-test the pinned AtomicChat LFM3 GGUF; interactive defaults use project-owned setup')
+    p.add_argument('--model-store', type=Path, help='Exact model store used by --ollama-url; required with unattended --fetch-model')
+    p.add_argument('--ollama-url', help='Numeric loopback Ollama base URL paired with --model-store; required with unattended --fetch-model')
     p.add_argument('--fetch-manuals', action='store_true', help='Explicitly fetch rights-eligible originals for personal noncommercial use; no models')
     p.add_argument('--confirm-target', help='For unattended drive installs, repeat the exact absolute NEW destination')
     p.add_argument('--dry-run', action='store_true', help='Verify and show plan; no writes or downloads')
@@ -140,6 +140,11 @@ def main(root, arguments):
             a.fetch_model = choose('Download and test the pinned 1.13 GB AtomicChat LFM3 generation model now? [y/N]: ', 'n', {'y', 'n'}) == 'y'
         else:
             a.fetch_model = False
+        if a.fetch_model and a.model_store is None and a.ollama_url is None:
+            print('Model setup will use the new installation\'s models/ folder and a temporary project-owned Ollama server.')
+            if drive:
+                print('Because the new installation is on removable media, this selects USB model storage; review the placement in the plan.')
+            print('It will not select an existing service or its model store; separate consent is required before installing Ollama or using the network.')
         print('Reference documents are not bundled. The catalog lists eligible originals and manual-action items separately.')
         a.fetch_manuals = choose('Download eligible originals now for personal noncommercial use? [y/N]: ', 'n', {'y', 'n'}) == 'y'
     if a.mode == 'database' and a.models != 'host':
@@ -152,12 +157,14 @@ def main(root, arguments):
         raise ValueError('USB model download requires a separately managed Ollama process; run installed model_setup.py as documented instead')
     if not a.fetch_model and (a.model_store is not None or a.ollama_url is not None):
         raise ValueError('--model-store and --ollama-url are only used with --fetch-model')
+    project_model_setup = bool(interactive and a.fetch_model and a.model_store is None and a.ollama_url is None)
     if a.fetch_model:
         import model_setup
-        if a.model_store is None or not a.ollama_url:
+        if not project_model_setup and (a.model_store is None or not a.ollama_url):
             raise ValueError('--fetch-model requires an explicit --model-store and its matching numeric loopback --ollama-url; a service account model store is never guessed')
-        a.model_store = Path(os.path.abspath(a.model_store.expanduser()))
-        model_setup.endpoint(a.ollama_url)
+        if not project_model_setup:
+            a.model_store = Path(os.path.abspath(a.model_store.expanduser()))
+            model_setup.endpoint(a.ollama_url)
     if drive:
         drive = validate_drive(drive, bool(a.simulate_drive))
     identity = (drive.stat().st_dev, drive.stat().st_ino) if drive else None
@@ -167,6 +174,15 @@ def main(root, arguments):
         raise ValueError('Invalid release version')
     destination = a.dest or (drive / 'EndOfWorldBot' if drive else Path.home() / '.local/share/end-of-world-bot' / version)
     target = validate_target(destination, root, drive)
+    if project_model_setup:
+        port = os.environ.get('EOTW_OLLAMA_PORT', '11435')
+        if not re.fullmatch(r'[0-9]+', port) or not 1024 <= int(port) <= 65535:
+            raise ValueError('EOTW_OLLAMA_PORT must be a number from 1024 to 65535.')
+        a.model_store = target / 'models'
+        a.ollama_url = 'http://127.0.0.1:' + port
+        model_setup.endpoint(a.ollama_url)
+        if drive:
+            a.models = 'usb'
     # Verify all source before confirmation, download, or creating any files.
     portable.package_files(root)
     plan = {'target': str(target), 'mode': a.mode, 'models': a.models, 'fetch_model': a.fetch_model, 'fetch_manuals': a.fetch_manuals,
@@ -175,6 +191,7 @@ def main(root, arguments):
         plan['model'] = model_setup.plan()
         plan['model_store'] = str(a.model_store)
         plan['ollama_url'] = a.ollama_url
+        plan['model_setup'] = 'project-owned' if project_model_setup else 'explicit-existing-server'
     print(json.dumps(plan, indent=2))
     subprocess.run([sys.executable, '-I', '-B', str(root / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all'], check=True)
     if a.dry_run:
@@ -199,17 +216,21 @@ def main(root, arguments):
             (target / 'diagnostics/guides').mkdir(parents=True, mode=0o700)
         config = {'mode': a.mode, 'model_location': 'models' if a.models == 'usb' else 'host'}
         if a.fetch_model:
-            import model_setup
             config['model'] = {'reference': model_setup.MODEL.reference,
                                'sha256': model_setup.MODEL.sha256, 'status': 'requested',
                                'model_store': str(a.model_store), 'ollama_url': a.ollama_url}
+            if project_model_setup:
+                config['model']['setup'] = 'project-owned'
         (target / 'portable-install.json').write_text(json.dumps(config, indent=2) + '\n')
-        if a.models == 'usb':
+        if a.models == 'usb' and not project_model_setup:
             (target / 'models').mkdir()
             (target / 'models/README.txt').write_text('Optional model storage only. No weights downloaded. See docs/FLASH_INSTALL.md. USB speed/latency matters. Configure only your own separately started Ollama process; never change an existing service.\n')
         if a.fetch_model:
-            command = [sys.executable, '-I', '-B', str(target / 'model_setup.py'), '--fetch', '--test',
-                       '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
+            if project_model_setup:
+                command = ['sh', str(target / 'local-ai.sh'), 'setup']
+            else:
+                command = [sys.executable, '-I', '-B', str(target / 'model_setup.py'), '--fetch', '--test',
+                           '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
             result = subprocess.run(command)
             status = 'ready' if result.returncode == 0 else ('cancelled' if result.returncode == 2 else 'setup_failed')
             config['model']['status'] = status
@@ -219,8 +240,11 @@ def main(root, arguments):
                     print('Model download cancelled; the AtomicChat model is not verified or ready. No substitute was selected. Search remains available.')
                 else:
                     print('Model setup failed; the AtomicChat model is not verified or ready. Review the model-setup output above. No substitute was selected. Search remains available.')
-                resume = ['python3', '-I', '-B', 'model_setup.py', '--fetch', '--test',
-                          '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
+                if project_model_setup:
+                    resume = ['sh', 'local-ai.sh', 'setup']
+                else:
+                    resume = ['python3', '-I', '-B', 'model_setup.py', '--fetch', '--test',
+                              '--model-store', str(a.model_store), '--ollama-url', a.ollama_url]
                 print('From the installed folder, resume the download and test with: ' + shlex.join(resume))
         if a.fetch_manuals:
             result = subprocess.run([sys.executable, '-I', '-B', str(target / 'download_manuals.py'), '--dest', str(target / 'library/guides'), '--all', '--fetch'])
@@ -240,5 +264,11 @@ def main(root, arguments):
         print('Workspace: workspace/. Optional AI: sh launch.sh ask QUESTION --model ALREADY_INSTALLED_MODEL')
         if a.fetch_model:
             if config['model']['status'] == 'ready':
-                print('AtomicChat model artifact and runtime verified. Use the exact reference in portable-install.json with the same Ollama model store and server.')
-    print('This install command did not change service settings, Open WebUI data, or unrelated user files.')
+                if project_model_setup:
+                    print('AtomicChat model artifact and runtime verified. From the installed folder, start the project-owned server with: sh local-ai.sh serve')
+                else:
+                    print('AtomicChat model artifact and runtime verified. Use the exact reference in portable-install.json with the same Ollama model store and server.')
+    if project_model_setup:
+        print('The base installer did not change existing service settings, Open WebUI data, or unrelated user files. Any separately approved official Ollama installer may configure its own service.')
+    else:
+        print('This install command did not change service settings, Open WebUI data, or unrelated user files.')

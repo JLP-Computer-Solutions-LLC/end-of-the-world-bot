@@ -18,6 +18,13 @@ The reviewed artifact is:
   Review its commercial-use threshold, redistribution and other terms before use
   or redistribution. The project's GPL license does not relicense model weights.
 
+The filename and Ollama reference are **mutable locators**: a successful pull or
+an existing file with that name does not prove which bytes Ollama received. The
+reviewed revision documents the upstream snapshot, while the independent
+immutable acceptance check is the exact byte size **and** SHA-256 of the complete
+GGUF blob, together with the matching Ollama manifest layer. Never treat a name,
+reference or completed download as a substitute for that verification.
+
 These are safety-ablated weights: the publisher reports that safety refusals were
 removed. The installer displays this fact. Use the model responsibly and verify
 answers against retrieved sources. No other model or quantization is substituted.
@@ -85,21 +92,37 @@ sh install.sh --dest "$PWD/../My Offline Bot" --fetch-model \
 ```
 
 An interactive install asks a separate default-No model question. `--fetch-model`
-requires Bot mode and host model placement. The installer invokes the equivalent
-of `model_setup.py --fetch --test`; both `--model-store` and `--ollama-url` are
-required so verification and free-space checks cannot accidentally use your
-login account's `~/.ollama/models` while a service account receives the pull.
-Supply those options before an interactive install if you intend to accept its
-model question. A network permission prompt is still required. Non-interactive
-input, EOF or any answer other than yes cancels the download.
+requires Bot mode and begins with host model placement. With neither advanced option,
+interactive YES plans the new installation's own `models/` store and default
+loopback URL `http://127.0.0.1:11435`, then invokes `sh local-ai.sh setup` after
+the base files are installed. That helper—not an existing service—owns the
+temporary server and applies all the guided consent/install safeguards above.
+`EOTW_OLLAMA_PORT` selects its alternate port (1024–65535) and is reflected in
+the plan. Interactive dry-run prints this project-owned plan but creates no
+store, starts no server and invokes no model/Ollama installer. Project-owned setup
+resumes with `sh local-ai.sh setup` from the installed folder. On removable media,
+that store is on USB: the installer says so before the review, changes the
+displayed placement to `usb` and records `model_location: "models"`.
+Unattended `--models usb --fetch-model` remains refused. An explicitly paired
+store/URL is required to retain a separate host store during an interactive
+removable-drive install.
 
-For this `install.sh --fetch-model` route, Ollama must already be installed and
-running on numeric loopback. This route does not install Ollama, start or
+For unattended `--fetch-model`, or interactive use with an explicitly selected
+existing server, both `--model-store` and `--ollama-url` are required as a pair.
+This prevents verification and free-space checks from accidentally using your
+login account's `~/.ollama/models` while a service account receives the pull.
+Supplying only one is refused; the installer never guesses the other. A network
+permission prompt is still required. Non-interactive input, EOF or any answer
+other than yes cancels the download.
+
+For the explicit existing-server route, Ollama must already be installed and
+running on numeric loopback. That route does not install Ollama, start or
 reconfigure a service, change its model directory, or pull through a shell. (The
 separate, explicitly approved `local-ai.sh setup` route above does install Ollama
 when requested and manages its own temporary loopback process.) Ollama's documented
-Hugging Face integration fetches the exact full filename. The setup then
-independently reads the Ollama manifest and hashes the complete cached GGUF blob.
+Hugging Face integration uses the full filename as its request locator. The setup
+then independently reads the Ollama manifest and hashes the complete cached GGUF
+blob; matching the locator alone is never sufficient.
 With `--fetch`, a valid pinned manifest with an absent or damaged regular blob
 can be repaired by an Ollama pull. Wrong manifests, ambiguous blobs and
 non-regular or symlinked entries still fail without a pull. Existing manifests
@@ -112,16 +135,19 @@ LFM3 support therefore fails instead of being reported ready. LFM3 support was
 added to llama.cpp in upstream PR #31252; a compatible Ollama build is required.
 
 `portable-install.json` records the exact reference, expected SHA-256 and one of
-`ready`, `cancelled` or `setup_failed`, plus the explicit model store and server.
-A cancelled or failed optional model setup leaves the new installation and
-lexical search usable; it is not described as verified or ready. Its resume
-instruction repeats `--fetch --test` and the same explicit store/server pair.
+`ready`, `cancelled` or `setup_failed`, plus the model store and server. The
+project-owned journey also records `setup: "project-owned"`. A cancelled or
+failed optional model setup leaves the new installation and lexical search
+usable; it is not described as verified or ready. Its resume instruction repeats
+`--fetch --test` and the same explicit store/server pair, or selects
+`sh local-ai.sh setup` for the project-owned journey.
 
 Once ready, use the exact local reference offline:
 
 ```sh
 sh launch.sh ask 'Where are the beacon batteries?' \
-  --model 'hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf'
+  --model 'hf.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf' \
+  --ollama-url http://127.0.0.1:11435/api/chat
 ```
 
 ## Verify or resume later

@@ -294,6 +294,17 @@ class RuntimeProbe(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 model_setup.runtime_probe(url)
 
+    def test_loopback_port_boundaries_are_validated(self):
+        for url in ('http://127.0.0.1', 'http://127.0.0.1:1', 'http://127.0.0.1:65535'):
+            with self.subTest(url=url):
+                target, _ = model_setup.endpoint(url)
+                self.assertTrue(target.endswith('/api/chat'))
+        for url in ('http://127.0.0.1:0', 'http://127.0.0.1:65536',
+                    'http://127.0.0.1:-1', 'http://127.0.0.1:not-a-port',
+                    'http://127.0.0.1:'):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, 'port'):
+                model_setup.endpoint(url)
+
 
 if __name__ == '__main__':
     unittest.main()

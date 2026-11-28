@@ -189,10 +189,17 @@ def preserve_damaged_blob(blob):
 
 def endpoint(url):
     parsed = urllib.parse.urlsplit(url)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError('Ollama loopback port must be an integer from 1 to 65535') from exc
     if (parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or
             parsed.username or parsed.password or parsed.query or parsed.fragment or
             parsed.path not in ('', '/')):
         raise ValueError('Ollama must use numeric HTTP loopback without a path')
+    if ((port is not None and not 1 <= port <= 65535) or
+            (port is None and parsed.netloc.endswith(':'))):
+        raise ValueError('Ollama loopback port must be from 1 to 65535')
     return urllib.parse.urlunsplit(('http', parsed.netloc, '/api/chat', '', '')), parsed.netloc
 
 

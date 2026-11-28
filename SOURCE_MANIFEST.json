@@ -4,7 +4,7 @@
     "destination": "library_access.py",
     "source_sha256": "8ba77cff909e8f5025d73208e7d7610c94ea946e2e28ef4efe0a4ee5851fbf73",
     "modified": true,
-    "staged_sha256": "76245a94cafbf2c0ae41550d46d20d38facbfef9cc9c0a200361fdfc071898fa"
+    "staged_sha256": "73b2d86897f7d6ceb73fa92b0de942730582f92f7512817d77b424410af348b8"
   },
   {
     "source": "compact-offline-trial/citation_links.py",
@@ -106,7 +106,7 @@
       "run"
     ],
     "source_sha256": "7bebd02d080fd1884a24f325cea45b8e9574aba42daa13a266fb69f90aa7855f",
-    "staged_sha256": "4210750ff4fb0256ea3e45c91fe461663018ddd4718f22aac0e6aeedcb4ed782"
+    "staged_sha256": "1a14157369e3455a3b1634d071dc35b5ab937190008b8d5eaa3c882d0e07bb8d"
   },
   {
     "source": "local-qa/ask.py (minimal explicitly selected module)",
@@ -116,7 +116,7 @@
       "query"
     ],
     "source_sha256": "7bebd02d080fd1884a24f325cea45b8e9574aba42daa13a266fb69f90aa7855f",
-    "staged_sha256": "a30409dc4154cd5aca6b477a1e94cb1c0585cd5b5daa5949e96637e9b306ee82"
+    "staged_sha256": "fbcf4a527908d7fddf419d57c3c25a4e88e22f270dfd17e4b3eb0fa39cb37f21"
   },
   {
     "source": "compact-offline-trial/openwebui_pipe.py",
@@ -135,7 +135,7 @@
       "normalized",
       "HTTPServer /trial pattern"
     ],
-    "staged_sha256": "558530cea5a9df3f02224d0b7fc1e59bb9d4a4069af2b1a8bf3d5a8999ccb075"
+    "staged_sha256": "f7f2f1536ff43c676cb4d70742c7ac94dc057dd0c4852b34c187f38d7ef0f927"
   },
   {
     "source": "compact-offline-trial/named_map_integration.py",
