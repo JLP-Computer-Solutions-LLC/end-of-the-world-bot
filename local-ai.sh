@@ -49,7 +49,10 @@ server_ready() {
 import http.client
 import sys
 import urllib.request
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        raise ValueError('Redirect forbidden')
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 try:
     with opener.open(sys.argv[1] + '/api/tags', timeout=1) as response:
         if response.status != 200:

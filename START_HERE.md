@@ -162,7 +162,7 @@ the original ZIP has no effect on an extracted or installed copy.
 application source, tests, manifests, and build scripts are inside this archive.
 No third-party runtime or libraries are redistributed, so their preparation and
 licenses remain separate; see [license audit](docs/LICENSE_AUDIT.md).
-This alpha retains the bounded-search and source limitations in [README.md](README.md).
+This beta prerelease retains the bounded-search and source limitations in [README.md](README.md).
 
 ## Optional recovered manual downloads
 

@@ -28,7 +28,7 @@ BOT_SETUP=$(mktemp -d)
 curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 120 --max-filesize 65536 \
   'https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/download/v0.1.0-beta.2/bootstrap.py' \
   --output "$BOT_SETUP/bootstrap.py"
-printf '%s  %s\n' '1f5fb02f5e18505df94430ea9e11322ae704b705968440e35ed66f5f71db2682' "$BOT_SETUP/bootstrap.py" | sha256sum --check -
+printf '%s  %s\n' 'f29b1cde11bc1e8ec444a9332ba18846319d754c44c50eaf86387edc17f4611d' "$BOT_SETUP/bootstrap.py" | sha256sum --check -
 python3 -I -B "$BOT_SETUP/bootstrap.py" --dest "$PWD/EndOfWorldBot-beta2"
 ```
 

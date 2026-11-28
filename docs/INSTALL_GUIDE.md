@@ -24,7 +24,7 @@ For the current-source **double-click Windows path**, use
 Linux commands. Its WSL assistant offers Microsoft/Ubuntu and APT/DNF prerequisites
 with consent, installs the no-model offline base first, and separately offers the
 pinned local-AI helper. Clean machines can require a restart and a second run.
-See [Windows installation and recovery](WINDOWS_INSTALL.md) for actual platform
+See [Windows installation and recovery](https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/blob/v0.1.0-beta.2/docs/WINDOWS_INSTALL.md) for actual platform
 coverage. The terminal instructions below remain the explicit Linux route.
 
 ---
@@ -33,7 +33,7 @@ coverage. The terminal instructions below remain the explicit Linux route.
 
 ```sh
 mkdir -p ~/eotwb && cd ~/eotwb
-curl -L -o linux-python.zip \
+curl -L -o end-of-the-world-bot-0.1.0-beta.2-linux-python.zip \
   https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/download/v0.1.0-beta.2/end-of-the-world-bot-0.1.0-beta.2-linux-python.zip
 curl -L -o SHA256SUMS \
   https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/download/v0.1.0-beta.2/SHA256SUMS
@@ -43,7 +43,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 Confirm the ZIP reports `OK` before continuing. Do not extract an unverified archive.
 
 ```sh
-python3 -m zipfile -e linux-python.zip .
+python3 -m zipfile -e end-of-the-world-bot-0.1.0-beta.2-linux-python.zip .
 cd end-of-the-world-bot-0.1.0-beta.2-linux-python   # folder name from the extracted ZIP
 sh launch.sh doctor
 ```
@@ -197,7 +197,7 @@ project's stated floor.
 For the current-source pinned AtomicChat option on a complete installed copy,
 `sh local-ai.sh setup` is the guided alternative: it asks before Ollama/model
 downloads, uses a project-owned model store and verifies the exact artifact.
-See [model setup](MODEL_SETUP.md). The following commands are the separate manual
+See [model setup](https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/blob/v0.1.0-beta.2/docs/MODEL_SETUP.md). The following commands are the separate manual
 Ollama/model route, not the pinned guided flow:
 
 ```sh

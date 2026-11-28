@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 import urllib.error
+import urllib.request
 
 import bootstrap
 import download_manuals
@@ -108,6 +109,61 @@ class Permission(unittest.TestCase):
             self.assertFalse(bootstrap.ask_network('SYNTHETIC bootstrap'))
         with patch('sys.stdin.isatty', return_value=True), patch('builtins.input', return_value='yes'):
             self.assertTrue(bootstrap.ask_network('SYNTHETIC bootstrap'))
+
+
+class BootstrapReleaseDownload(unittest.TestCase):
+    asset = ('https://release-assets.githubusercontent.com/github-production-release-asset/'
+             '123456789/00bc7ecf-6768-4dd7-860f-87279e2d8b44?download=1')
+
+    def run_get(self, redirects=(), final_url=None):
+        body = b'synthetic release bytes'
+        handlers = []
+
+        class Response(io.BytesIO):
+            status = 200
+            def __init__(self, url):
+                super().__init__(body)
+                self.url = url
+            def geturl(self):
+                return self.url
+
+        class Opener:
+            def open(self, url, timeout):
+                self.timeout = timeout
+                request = urllib.request.Request(url)
+                handler = next(item for item in handlers
+                               if isinstance(item, urllib.request.HTTPRedirectHandler))
+                for target in redirects:
+                    request = handler.redirect_request(request, None, 302, '', {}, target)
+                return Response(final_url or request.full_url)
+
+        def build_opener(*args):
+            handlers.extend(item() if isinstance(item, type) else item for item in args)
+            return Opener()
+
+        with patch.object(bootstrap.urllib.request, 'build_opener', side_effect=build_opener), \
+                patch.object(bootstrap.urllib.request, 'urlopen',
+                             side_effect=AssertionError('Unrestricted release opener used')):
+            return bootstrap.get('SHA256SUMS', 1024)
+
+    def test_release_download_retains_github_https_redirects(self):
+        self.assertEqual(self.run_get(), b'synthetic release bytes')
+        self.assertEqual(self.run_get([self.asset]), b'synthetic release bytes')
+        legacy_asset = self.asset.replace('release-assets.', 'objects.')
+        self.assertEqual(self.run_get([legacy_asset]), b'synthetic release bytes')
+
+    def test_release_download_rejects_untrusted_or_downgraded_redirects(self):
+        invalid = [
+            self.asset.replace('https:', 'http:'),
+            'https://example.com/github-production-release-asset/123456789/asset?download=1',
+        ]
+        for target in invalid:
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'GitHub HTTPS'):
+                self.run_get([target])
+        with self.assertRaisesRegex(ValueError, 'GitHub HTTPS'):
+            self.run_get(final_url=self.asset.replace('https:', 'http:'))
+        with self.assertRaisesRegex(ValueError, 'GitHub HTTPS'):
+            self.run_get([self.asset, self.asset])
 
 
 class UpdateChecker(unittest.TestCase):

@@ -141,6 +141,44 @@ class WindowsInstallerPackaging(unittest.TestCase):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'trusted Ollama/GitHub'):
                 self.run_ollama_downloader(chain)
 
+    def run_readiness_probe(self, redirect=None):
+        helper = (ROOT / 'local-ai.sh').read_text()
+        marker = '"$PYTHON" -I -B - "$OLLAMA_URL" <<\'PY\'\n'
+        source = helper.split(marker, 1)[1].split('\nPY\n', 1)[0]
+        handlers = []
+
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return b'{'
+
+        class Opener:
+            def open(self, url, timeout):
+                self.timeout = timeout
+                request = urllib.request.Request(url)
+                if redirect is not None:
+                    handler = next(item for item in handlers
+                                   if isinstance(item, urllib.request.HTTPRedirectHandler))
+                    handler.redirect_request(request, None, 302, '', {}, redirect)
+                return Response()
+
+        def build_opener(*args):
+            handlers.extend(item() if isinstance(item, type) else item for item in args)
+            return Opener()
+
+        with patch('urllib.request.build_opener', side_effect=build_opener), \
+                patch('sys.argv', ['readiness probe', 'http://127.0.0.1:11435']):
+            exec(compile(source, 'local-ai.sh readiness probe', 'exec'), {})
+
+    def test_readiness_probe_rejects_redirects(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_readiness_probe('https://example.com/api/tags')
+        self.assertEqual(caught.exception.code, 1)
+
     def test_shell_entry_points_parse(self):
         for name in ('local-ai.sh', 'windows/setup-wsl.sh'):
             with self.subTest(name=name):
