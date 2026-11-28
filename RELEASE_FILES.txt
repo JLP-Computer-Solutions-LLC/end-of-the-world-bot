@@ -106,6 +106,7 @@ docs/INSTALL_GUIDE.md
 docs/LICENSE_AUDIT.md
 docs/LIMITS.md
 docs/MANUAL_CATALOG.md
+docs/MODEL_SETUP.md
 docs/NETWORK_DIAGNOSTICS.md
 docs/OFFLINE_DIAGNOSTICS.md
 docs/ONLINE.md
@@ -135,6 +136,7 @@ install.sh
 launch.sh
 library_access.py
 LICENSE
+local-ai.sh
 local_visuals/artifact_config.py
 local_visuals/export.py
 local_visuals/__init__.py
@@ -147,6 +149,7 @@ local_visuals/units.py
 manuals.json
 .mcp.json
 model_query.py
+model_setup.py
 MultiRouteGeometry.java
 multistate_routing.py
 NamedPlaces.java
@@ -181,6 +184,7 @@ tests/test_flash_install.py
 tests/test_intake.py
 tests/test_windows_installer.py
 tests/test_manuals.py
+tests/test_model_setup.py
 tests/test_network_diagnostics.py
 tests/test_online_library.py
 tests/test_portable.py

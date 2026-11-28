@@ -1,9 +1,9 @@
 # Online with permission, useful when disconnected
 
-These commands are in the unreleased Stage 3 source, not the published alpha.2
-ZIP. Ordinary `launch.sh search`, indexing, local inference and static reading do
-not start an Internet check. A network connection is optional, never required to
-use the prepared offline library.
+These commands are in the current beta.2 source; the historical alpha.2 ZIP did
+not contain them. Ordinary `launch.sh search`, indexing, local inference and
+static reading do not start an Internet check. A network connection is optional,
+never required to use the prepared offline library.
 
 ## Permission before connecting
 
@@ -131,10 +131,11 @@ its original `checked_at` and an explicit not-live notice. No cache means the
 update status is unknown, not "up to date". The parent-worker budget is 20 seconds,
 with up to three pages of 100 release records and 512 KiB per response.
 
-The development branch still has the historical alpha.2 `VERSION`. A version-only
-check cannot identify unversioned source commits or assert that a checkout matches
-a release. Its output says this explicitly. A release/version bump is separate
-work; this stage does not replace any existing release assets.
+The current candidate has `0.1.0-beta.2` in `VERSION`. A version-only check
+cannot identify unversioned source commits, prove that a candidate is published,
+or assert that a checkout matches a release. Its output says this explicitly.
+Release publication is separate work; current-source changes do not replace any
+existing release assets.
 
 ## Verification boundary
 

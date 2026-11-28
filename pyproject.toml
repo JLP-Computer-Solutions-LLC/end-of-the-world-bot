@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "end-of-the-world-bot"
-version = "0.1.0a3"
+version = "0.1.0b2"
 description = "Offline reference assistant: local document search and optional local-AI question answering, no internet required to run."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,7 +30,7 @@ py-modules = [
     "bot", "bootstrap", "citation_links", "compact_context", "corridor_routing",
     "diagnostic_logs", "document_intake", "document_workspace", "download_manuals",
     "flash_install", "http_adapter", "index_builder", "library_access", "model_query",
-    "multistate_routing", "named_routing", "network_diagnostics", "network_permission",
+    "model_setup", "multistate_routing", "named_routing", "network_diagnostics", "network_permission",
     "offline_diagnostics", "online_library", "openwebui_pipe", "portable",
     "reference_browser", "reference_helpers", "retrieval_support", "route_adapter",
     "update_checker",

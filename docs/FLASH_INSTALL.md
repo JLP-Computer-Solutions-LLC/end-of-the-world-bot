@@ -4,11 +4,18 @@ For Windows **folder copying only**, see the [PowerShell USB copy guide](WINDOWS
 It does not make bootable media or provide a native Windows Bot runtime. The Linux
 preparation workflow below is separate; Windows can read a prepared static HTML export.
 
-This flow uses the **source you downloaded**, not the old pinned alpha.2 release.
-Linux, POSIX sh, Python 3.11+ and SQLite FTS5 are required to install/prepare either
+This flow uses the **source you downloaded**. The separate standalone
+`bootstrap.py` release flow currently targets beta.2; `--from-source` is what
+selects this checkout instead. Linux, POSIX sh, Python 3.11+ and SQLite FTS5
+are required to install/prepare either
 mode. It is not a bootable OS and does not bundle Python, Ollama, models or manuals.
 No pip packages are required for installation, text retrieval, documents or the
-static browser. Existing Ollama/Open WebUI/services are never reconfigured.
+static browser. Unattended `install.sh` and its explicit existing-server route
+do not install Ollama or reconfigure existing Ollama/Open WebUI/services.
+Interactive model YES without advanced options delegates to the separate
+`local-ai.sh setup` helper, which can offer Ollama's official installer and a
+project-owned temporary server only after its own explicit prompts. Ollama's
+official installer may configure its own service; see [model setup](MODEL_SETUP.md).
 
 ```sh
 git clone https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot.git
@@ -37,15 +44,26 @@ fails, stop and check the mount/permissions; there is no force-removable overrid
    Source remains included for GPL compliance; this is not an OS-level prohibition
    on the owner manually running other code.
 4. Models are optional and remain **on the host** by default for performance.
-   After the USB speed/latency warning, Bot users may choose an empty `models/`
-   directory on the selected drive. This records a relative placement plan only.
-   **No model is downloaded, copied, loaded or selected automatically.**
-5. Optionally fetch the existing catalog's eligible original manuals for personal
+   A separate default-No choice prepares the pinned AtomicChat LFM3 generation
+   artifact. Without advanced store/URL options, interactive YES uses the new
+   installation's `models/` folder and the guided `local-ai.sh setup` helper:
+   a temporary project-owned loopback server, never a guessed existing service
+   or service-account store. The helper asks separately before installing
+   Ollama or using the network. On removable media this is USB storage, and the
+   review plan changes the placement to `usb` before confirmation. An explicitly
+   paired `--model-store` and `--ollama-url` instead select the advanced
+   existing-server route. See [exact artifact, license and runtime limits](MODEL_SETUP.md).
+5. After the USB speed/latency warning, Bot users may instead choose an empty
+   `models/` directory on the selected drive. This records a relative placement
+   plan only. Unattended fetching with USB placement is refused; use the documented
+   separately managed Ollama process so the server and model store match. The
+   interactive project-owned journey above is the explicit guided exception.
+6. Optionally fetch the existing catalog's eligible original manuals for personal
    noncommercial use. The default is no. The catalog preview is always shown,
    including manual-action items; nothing is bundled or relicensed. Actual fetching
    reuses the checksum-pinned, rights-aware downloader. Failed downloads remain in
    its report; rerun the downloader to resume. PDF indexing needs Poppler.
-6. Review the plan and type the **exact absolute new destination** to confirm.
+7. Review the plan and type the **exact absolute new destination** to confirm.
    The destination must be a new folder directly within the selected drive.
    Even an existing empty folder is refused. A partial new install is retained on
    failure; fix the cause and resume optional preparation or use a new destination.
@@ -95,10 +113,14 @@ system directories. Symlinks are rejected. No installed data is copied back into
 source, and no existing library, trial, service or Open WebUI database is touched.
 
 `bootstrap.py --from-source .` runs this same current-source flow without fetching
-the historical release. Options such as `--dry-run`, `--drive`, `--mode` and
-`--confirm-target` pass through. Without `--from-source`, bootstrap retains its
-historical alpha.2 verification pins and release behavior; that release does not
-contain this new feature. Never replace historical hashes with branch hashes.
+the pinned release. Options such as `--dry-run`, `--drive`, `--mode` and
+`--confirm-target` pass through, as does `--fetch-model`. Without
+`--from-source`, bootstrap uses its beta.2 version/release verification flow.
+Those release pins identify beta.2, not arbitrary later branch commits; never
+replace historical release hashes with branch hashes. For unattended
+`--fetch-model`, `--model-store` and `--ollama-url` also pass through and are
+required as an explicit matching pair. Interactive model YES without that pair
+uses the project-owned guided setup described above.
 
 ## Scoped Bot documents and printing
 
@@ -139,6 +161,32 @@ not inspect the host or run commands. Redacted observations use separate compact
 Markdown references and can become a printable workspace document. See
 [offline diagnostics, privacy limits and air-gapped guide intake](OFFLINE_DIAGNOSTICS.md).
 
+## Optional pinned host model
+
+`--fetch-model` selects only
+`AtomicChat/LFM3-1.7B-Uncensored-GGUF` file
+`LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf`, with a pinned byte size and SHA-256.
+Ollama performs the explicitly approved Hugging Face transfer. Its filename/
+model reference is a **mutable locator**, not proof of content identity: the
+installed `model_setup.py` accepts the result only when the Ollama manifest and
+complete blob match the pinned byte size and SHA-256, then makes a bounded CPU
+generation request. It does not use embeddings or make generated text into
+evidence. Database mode and unattended USB placement reject this option. For an
+existing server, the exact model store and numeric loopback URL must be supplied
+together; the installer never guesses a service account's cache. Interactive
+defaults instead use the new installation's project-owned store and helper.
+Cancelled or failed setup is not called verified. The advanced route resumes
+with `--fetch --test`, not a test-only command; project-owned setup resumes with
+`sh local-ai.sh setup`. See [model setup and offline resume commands](MODEL_SETUP.md).
+
+On a complete installed copy, `sh local-ai.sh setup` is a separate guided path for
+users who also need Ollama installed. It asks before the official Ollama installer,
+uses `models/` and a project-owned temporary loopback server, verifies the same
+pinned artifact, and leaves the base search usable on failure. `sh local-ai.sh serve`
+starts that project-owned store for later offline use. It does not silently reuse
+an existing server or change its model directory; Ollama's separately approved
+installer may configure its own OS service.
+
 ## Optional model on USB
 
 Choose `--models usb` only with `--drive` (or a temporary simulation). This creates
@@ -158,7 +206,9 @@ sh launch.sh ask 'Your reference question' --model YOUR_INSTALLED_MODEL
 CPU-only inference is supported by the existing code; slow machines may exceed
 the bounded request timeout. Retrieval/browser mode remains useful when inference
 is too slow. USB 2 flash can take minutes to load weights; host SSD storage is the
-recommended default. No automatic model fallback or download exists.
+recommended default. No automatic model fallback exists. The pinned model setup
+can prepare a USB store only against your separately managed server as described
+in [model setup](MODEL_SETUP.md); it never silently changes a running server.
 
 ## Portable use, backup and verification
 

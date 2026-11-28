@@ -24,6 +24,24 @@ historical hashes and per-entry rights, not the manuals themselves. Its personal
 noncommercial download scope is not a restriction on this software. Publicly
 accessible content is not necessarily open-licensed or redistributable.
 
+### Optional AtomicChat model reference added 2026-11-23
+
+`model_setup.py` contains only provenance and verification metadata for the
+separately downloaded `AtomicChat/LFM3-1.7B-Uncensored-GGUF` `AD-Q4_K_M` artifact;
+no weights are bundled. Its publisher declares **LFM Open License v1.0**, not GPL,
+MIT or Apache terms. The installer directs users to the Hugging Face license and
+warns that commercial use and redistribution have specific conditions. The exact
+revision, byte size and SHA-256 are recorded in [model setup](MODEL_SETUP.md).
+The Ollama filename/reference is only a mutable request locator; immutable
+acceptance requires the exact byte size and SHA-256 of the complete GGUF blob and
+its matching manifest layer, not merely a successful pull or matching filename.
+Users must review and comply with that license; this software integration does
+not grant additional rights or relicense the weights. The optional `local-ai.sh`
+helper can separately fetch Ollama's official installer and this model after
+consent; neither Ollama nor weights are added to the release archive or GPL grant.
+Ollama's installer is same-host-HTTPS bounded but not byte-pinned by this project;
+the model artifact retains its independent size/SHA-256 verification.
+
 ## Direct dependencies and optional integrations
 
 These are dependency references, not vendored packages. Installed Python metadata
@@ -63,7 +81,7 @@ the assumption that its software license covers it.
 
 ## Headers, manifests and GitHub metadata
 
-- All 37 tracked Python, Java and shell source files carry
+- All tracked Python, Java and shell source files carry
   `SPDX-License-Identifier: GPL-3.0-only`. The Pipe header was the missing one;
   it is now added after its existing metadata docstring, without runtime changes.
 - [SOURCE_MANIFEST.json](../SOURCE_MANIFEST.json) records 21 selected-source
@@ -74,10 +92,11 @@ the assumption that its software license covers it.
 - [RELEASE_FILES.txt](../RELEASE_FILES.txt) is the complete package allowlist;
   [FILE_MANIFEST.sha256](../FILE_MANIFEST.sha256) hashes every allowlisted file
   except itself. Neither manifest imports runtime data or grants content rights.
-- `bootstrap.py` deliberately retains the published v0.1.0-alpha.2 executable/
-  catalog pins. They identify that release, not this amended branch. No version,
-  published asset, release checksum or bootstrap pin is changed by this audit.
-  A future release needs a new version and matching bootstrap pins before upload.
+- `bootstrap.py` now targets the v0.1.0-beta.2 release flow. Its versioned
+  release verification identifies beta.2, not arbitrary later branch commits.
+  Historical alpha.2 and beta.1 assets are not retargeted or replaced by
+  current-source edits. Any future release needs its own version and matching
+  bootstrap/release pins before upload.
 - GitHub reports a public repository, default branch `main`, and detected license
   `GPL-3.0`. That generic detection does not distinguish “only” from “or later”;
   the explicit repository grant and SPDX headers do. The current description

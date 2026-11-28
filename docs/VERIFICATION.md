@@ -2,8 +2,8 @@
 
 ## Current source inventory
 
-The source allowlist contains 212 files; the checksum manifest covers the other
-211 files. `tests/test_source_inventory.py` checks those counts, the exact
+The source allowlist contains 216 files; the checksum manifest covers the other
+215 files. `tests/test_source_inventory.py` checks those counts, the exact
 Git-index, release-allowlist and checksum-manifest membership, including both
 first-run USB regression files and the Windows USB regression files.
 No inventory test or privacy rule was relaxed to accept an unlisted file.
@@ -87,6 +87,41 @@ sha256sum -c FILE_MANIFEST.sha256
 python tools/build_release.py --output "$(mktemp -d)"
 ```
 
+## Pinned optional generation model
+
+`model_setup.py` selects the exact AtomicChat LFM3 `AD-Q4_K_M` full filename,
+checks the Ollama manifest and every cached GGUF byte against the reviewed
+Hugging Face size/SHA-256, and can issue a bounded loopback CPU generation probe.
+It does not call an embeddings API or replace lexical evidence. Installer tests
+cover dry-run/no-write behavior, invalid profiles, exact subprocess arguments and
+`ready`/`cancelled`/`setup_failed` status. `tests/test_model_setup.py` uses tiny
+synthetic artifacts and fake loopback responses to test manifest/blob mismatches,
+link refusal, network cancellation, exact model selection and generation shape.
+
+These fixtures are not a real 1.13 GB download or real LFM3 inference. The
+installer-integrated `--fetch --test` path is the required host qualification;
+its result is recorded rather than inferred from fixture success. See
+[model setup](MODEL_SETUP.md) for runtime and USB boundaries.
+
+## Guided Windows/WSL dependencies and optional AI
+
+`tests/test_windows_installer.py` now exercises the Linux-side scripts with
+isolated temporary homes, synthetic package/application entry points, a fake
+loopback Ollama server and a recording model-setup double. It checks default-No
+package/model refusal without download, clean base installation through the
+existing `install.sh` arguments, rerun preservation, exact project-owned model
+store/port arguments, failure recovery and termination of only the started test
+server. `sh -n` and ShellCheck validate both shell entry points when available.
+The PowerShell/Inno sources and trusted-origin/prompt strings also have static
+regressions.
+
+The release workflow separately builds the per-user Windows EXE on `windows-2025`
+and checks its silent file-install payload. No local Linux test executes
+PowerShell, WSL feature installation, Administrator approval, real APT/DNF,
+Ollama's installer or the real model. A physical clean-Windows/WSL run and real
+`local-ai.sh setup` / `model_setup.py --fetch --test` execution remain host
+qualification, not completed claims. Native Windows Bot execution remains unsupported.
+
 The strict privacy scanner checks the worktree, staged blobs and reachable
 committed trees. A shallow CI checkout is not a full-history audit; unrelated
 local refs also participate in a full-history scan. A passing heuristic scan is
@@ -115,7 +150,8 @@ Bot/database modes, failed-rebuild preservation, moved-folder reading and
 unchanged-data sentinels. Local sparse-harness checks are not a full clone test.
 
 No live DuckDuckGo, publisher download or GitHub-checker compatibility is
-established by fixture tests. Real Ollama, authenticated Open WebUI, native maps,
+established by fixture tests. Real AtomicChat artifact download/LFM3 generation
+requires the explicit host probe described above; authenticated Open WebUI, native maps,
 physical USB/FAT/exFAT power loss, native Windows, Raspberry Pi and phone inference
 remain outside this stage's qualification. PowerShell tests on Linux do not
 qualify Windows removable-drive behavior. CI dependency installation is separate

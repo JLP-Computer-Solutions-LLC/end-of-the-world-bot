@@ -7,15 +7,17 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 import zipfile
 
-VERSION = '0.1.0-beta.1'
+VERSION = '0.1.0-beta.2'
 BASE = 'https://github.com/JLP-Computer-Solutions-LLC/end-of-the-world-bot/releases/download/v' + VERSION + '/'
 
 
@@ -32,8 +34,38 @@ def ask_network(description):
         return False
 
 
+def release_location(value):
+    parsed = urllib.parse.urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if (parsed.scheme != 'https' or parsed.username or parsed.password or
+            parsed.fragment or port not in (None, 443)):
+        return None
+    source = urllib.parse.urlsplit(BASE)
+    if (parsed.hostname == source.hostname and
+            parsed.path.startswith(source.path) and not parsed.query):
+        return 'source'
+    if (parsed.hostname in {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
+            and parsed.query
+            and re.fullmatch(r'/github-production-release-asset/[0-9]+/[0-9A-Fa-f-]+', parsed.path)):
+        return 'asset'
+    return None
+
+
+class GitHubReleaseHttps(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if release_location(req.full_url) != 'source' or release_location(newurl) != 'asset':
+            raise ValueError('Release download left the pinned GitHub HTTPS chain')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def get(name, cap):
-    with urllib.request.urlopen(BASE + name, timeout=30) as r:
+    opener = urllib.request.build_opener(GitHubReleaseHttps())
+    with opener.open(BASE + name, timeout=30) as r:
+        if r.status != 200 or release_location(r.geturl()) not in {'source', 'asset'}:
+            raise ValueError('Release download did not retain the pinned GitHub HTTPS chain')
         data = r.read(cap + 1)
     if len(data) > cap:
         raise ValueError('Release asset too large')
