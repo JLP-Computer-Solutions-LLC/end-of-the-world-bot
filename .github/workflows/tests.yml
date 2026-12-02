@@ -55,6 +55,16 @@ jobs:
       - name: Exercise Windows installer source checks
         shell: pwsh
         run: python -m unittest discover -s tests -p test_windows_installer.py -v
+      - name: Exercise WSL path conversion on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1 -or $PSVersionTable.PSEdition -ne 'Desktop') {
+            throw "Expected native Windows PowerShell 5.1, found $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))."
+          }
+          $PSVersionTable.PSVersion
+          $env:PWSH = (Get-Command powershell.exe).Source
+          python -m unittest discover -s tests -p test_windows_installer.py -v
       - name: Exercise shipped PowerShell copier on Windows NTFS
         shell: pwsh
         run: |

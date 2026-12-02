@@ -50,6 +50,31 @@ function Test-WslPlatform {
     return ($LASTEXITCODE -eq 0)
 }
 
+function ConvertTo-WslPath([string] $WindowsPath) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5.1 can turn harmless redirected native stderr into an error.
+        $ErrorActionPreference = 'Continue'
+        $pathOutput = @(& $wslExe @distributionArgs -e wslpath -a $WindowsPath 2>$null)
+        $pathExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    $absolutePaths = @(
+        foreach ($line in $pathOutput) {
+            $candidate = ([string]$line).Trim()
+            if ($candidate -match '^/[^\x00-\x1F]*$') {
+                $candidate
+            }
+        }
+    )
+    if ($pathExitCode -ne 0 -or $absolutePaths.Count -ne 1) {
+        throw "Could not translate the installed Windows folder into one absolute WSL path (wslpath exit code $pathExitCode). Run wsl --status in Ubuntu/Windows troubleshooting, then retry."
+    }
+    return $absolutePaths[0]
+}
+
 function Invoke-ElevatedWindowsCommand([string] $Executable, [string[]] $Arguments) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -Verb RunAs -Wait -PassThru
     return $process.ExitCode
@@ -142,11 +167,7 @@ try {
         }
     }
 
-    $linuxRoot = & $wslExe @distributionArgs -e wslpath -a $root 2>$null | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or $null -eq $linuxRoot -or [string]::IsNullOrWhiteSpace([string]$linuxRoot)) {
-        throw 'Could not translate the installed Windows folder into a WSL path. Run wsl --status in Ubuntu/Windows troubleshooting, then retry.'
-    }
-    $linuxRoot = ([string]$linuxRoot).Trim()
+    $linuxRoot = ConvertTo-WslPath $root
 
     Write-Host 'WSL is ready. The next step checks Python 3.11+, SQLite FTS5 and PDF support.'
     Write-Host 'Missing Linux packages are offered from your distribution''s configured repositories.'

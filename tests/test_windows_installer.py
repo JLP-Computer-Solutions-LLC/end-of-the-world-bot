@@ -35,7 +35,8 @@ class WindowsSetupFlow(unittest.TestCase):
     def run_setup(self, *, answer='y', wsl=True, platform=False, default=False,
                   platform_result=0, ubuntu_result=0, ubuntu_ready=True,
                   root_ready=False, warning=False, dism_result=3010,
-                  second_dism_result=None):
+                  second_dism_result=None, path_warning=False, path_result=0,
+                  path_output='/fixture/Project Folder'):
         with tempfile.TemporaryDirectory(prefix='Windows Setup ') as temporary:
             root = Path(temporary)
             system = root / 'System32'
@@ -70,7 +71,13 @@ class WindowsSetupFlow(unittest.TestCase):
                         *) test "$DEFAULT_READY" = True || exit 1 ;;
                     esac
                     case "$2" in
-                        wslpath) printf '/fixture/Project Folder\\n' ;;
+                        wslpath)
+                            if [ "$PATH_WARNING" = True ]; then
+                                printf 'WSL warning: stdout mentions /not/the/project\\n'
+                                printf 'WSL warning: harmless native stderr\\n' >&2
+                            fi
+                            printf '%s\\n' "$PATH_OUTPUT"
+                            exit "$PATH_RESULT" ;;
                         sh)
                             case "$3" in
                                 -c)
@@ -118,6 +125,8 @@ class WindowsSetupFlow(unittest.TestCase):
                      'PLATFORM_RESULT': str(platform_result), 'UBUNTU_RESULT': str(ubuntu_result),
                      'UBUNTU_READY': str(ubuntu_ready), 'ROOT_READY': str(root_ready),
                      'DEFAULT_READY': str(default), 'WARNING': str(warning),
+                     'PATH_WARNING': str(path_warning), 'PATH_RESULT': str(path_result),
+                     'PATH_OUTPUT': path_output,
                      'DISM_RESULT': str(dism_result),
                      'SECOND_DISM_RESULT': str(dism_result if second_dism_result is None else second_dism_result)},
                 capture_output=True, text=True, timeout=20,
@@ -144,6 +153,26 @@ class WindowsSetupFlow(unittest.TestCase):
         result, commands = self.run_setup(default=True, warning=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(commands[-1].startswith('-e sh '), commands)
+
+    def test_wslpath_warnings_select_only_absolute_path(self):
+        result, commands = self.run_setup(default=True, path_warning=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(commands[-1],
+                         '-e sh /fixture/Project Folder/windows/setup-wsl.sh /fixture/Project Folder')
+
+    def test_wslpath_rejects_failure_and_missing_or_ambiguous_paths(self):
+        for options in (
+            {'path_result': 42},
+            {'path_output': 'fixture/relative'},
+            {'path_output': '/fixture/Project Folder\n/fixture/other'},
+        ):
+            with self.subTest(options=options):
+                result, commands = self.run_setup(default=True, **options)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('Could not translate', result.stdout)
+                self.assertFalse(any('setup-wsl.sh' in command for command in commands), commands)
+                if 'path_result' in options:
+                    self.assertIn('wslpath exit code 42', result.stdout)
 
     def test_older_build_falls_back_to_distribution_specific_install(self):
         result, commands = self.run_setup(platform_result=50)
@@ -189,6 +218,153 @@ class WindowsSetupFlow(unittest.TestCase):
         generic, commands = self.run_setup(wsl=False, dism_result=50)
         self.assertEqual(generic.returncode, 1, generic.stdout + generic.stderr)
         self.assertIn('could not enable', generic.stdout)
+
+
+@unittest.skipUnless(os.environ.get('PWSH') or shutil.which('pwsh'),
+                     'requires PowerShell and a native command fixture')
+class WindowsSetupPathConversion(unittest.TestCase):
+    def run_conversion(self, scenario):
+        expected_success = scenario in {'clean', 'warning'}
+        with tempfile.TemporaryDirectory(prefix='wsl-path-') as temporary:
+            root = Path(temporary)
+            if os.name == 'nt':
+                command = root / 'fixture.cmd'
+                command.write_text(textwrap.dedent("""\
+                    @echo off
+                    if "%WSLPATH_SCENARIO%"=="clean" (
+                      echo /fixture/Project Folder
+                      exit /b 0
+                    )
+                    if "%WSLPATH_SCENARIO%"=="warning" (
+                      echo WSL warning: stdout mentions /not/the/project
+                      echo /fixture/Project Folder
+                      echo WSL warning: harmless native stderr 1>&2
+                      exit /b 0
+                    )
+                    if "%WSLPATH_SCENARIO%"=="failure" (
+                      echo /fixture/Project Folder
+                      echo WSL warning: translation failed 1>&2
+                      exit /b 42
+                    )
+                    if "%WSLPATH_SCENARIO%"=="ambiguous" (
+                      echo /fixture/Project Folder
+                      echo /fixture/other
+                      exit /b 0
+                    )
+                    if "%WSLPATH_SCENARIO%"=="relative" (
+                      echo fixture/relative
+                      exit /b 0
+                    )
+                    if "%WSLPATH_SCENARIO%"=="missing" (
+                      echo WSL warning: no path was returned
+                      exit /b 0
+                    )
+                    exit /b 99
+                    """), encoding='utf-8', newline='\r\n')
+                wsl = str(Path(os.environ['SystemRoot']) / 'System32' / 'cmd.exe')
+                distribution_args = str(command)
+            else:
+                command = root / 'fake-wsl'
+                executable(command, textwrap.dedent("""\
+                    #!/bin/sh
+                    case "$WSLPATH_SCENARIO" in
+                        clean) printf '/fixture/Project Folder\\n'; exit 0 ;;
+                        warning)
+                            printf 'WSL warning: stdout mentions /not/the/project\\n'
+                            printf '/fixture/Project Folder\\n'
+                            printf 'WSL warning: harmless native stderr\\n' >&2
+                            exit 0 ;;
+                        failure)
+                            printf '/fixture/Project Folder\\n'
+                            printf 'WSL warning: translation failed\\n' >&2
+                            exit 42 ;;
+                        ambiguous) printf '/fixture/Project Folder\\n/fixture/other\\n'; exit 0 ;;
+                        relative) printf 'fixture/relative\\n'; exit 0 ;;
+                        missing) printf 'WSL warning: no path was returned\\n'; exit 0 ;;
+                        *) exit 99 ;;
+                    esac
+                    """))
+                wsl = str(command)
+                distribution_args = ''
+
+            harness = root / 'run.ps1'
+            harness.write_text(textwrap.dedent("""\
+                $ErrorActionPreference = 'Stop'
+                Set-StrictMode -Version Latest
+                $tokens = $null
+                $parseErrors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+                    $env:ASSISTANT, [ref]$tokens, [ref]$parseErrors)
+                if ($parseErrors.Count -ne 0) {
+                    throw 'The Windows setup assistant did not parse'
+                }
+                $converter = $ast.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'ConvertTo-WslPath'
+                }, $true)
+                if ($null -eq $converter) {
+                    throw 'ConvertTo-WslPath is missing'
+                }
+                Invoke-Expression $converter.Extent.Text
+                $wslExe = $env:FAKE_WSL
+                $distributionArgs = @()
+                if (-not [string]::IsNullOrEmpty($env:WSLPATH_COMMAND)) {
+                    $distributionArgs = @('/c', $env:WSLPATH_COMMAND)
+                }
+                $expectedSuccess = $env:EXPECT_SUCCESS -eq 'True'
+                try {
+                    $actual = ConvertTo-WslPath 'C:\\Project Folder'
+                    if ($ErrorActionPreference -ne 'Stop') {
+                        throw 'The caller error preference was not restored'
+                    }
+                    if (-not $expectedSuccess) {
+                        throw "Conversion unexpectedly succeeded: $actual"
+                    }
+                    if ($actual -ne '/fixture/Project Folder') {
+                        throw "Wrong path: $actual"
+                    }
+                    Write-Host "CONVERTED:$actual"
+                } catch {
+                    if ($expectedSuccess) {
+                        throw
+                    }
+                    if ($ErrorActionPreference -ne 'Stop') {
+                        throw 'The caller error preference was not restored after failure'
+                    }
+                    if ($_.Exception.Message -notlike 'Could not translate*') {
+                        throw
+                    }
+                    Write-Host "REJECTED:$($_.Exception.Message)"
+                }
+                """), encoding='utf-8')
+            return subprocess.run(
+                [os.environ.get('PWSH') or shutil.which('pwsh'), '-NoProfile',
+                 '-NonInteractive', '-File', str(harness)],
+                env={**os.environ, 'ASSISTANT': str(ROOT / 'windows/setup-windows.ps1'),
+                     'FAKE_WSL': wsl, 'WSLPATH_COMMAND': distribution_args,
+                     'WSLPATH_SCENARIO': scenario, 'EXPECT_SUCCESS': str(expected_success)},
+                capture_output=True, text=True, timeout=20,
+            )
+
+    def test_absolute_path_survives_native_stdout_and_stderr_warnings(self):
+        for scenario in ('clean', 'warning'):
+            with self.subTest(scenario=scenario):
+                result = self.run_conversion(scenario)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('CONVERTED:/fixture/Project Folder', result.stdout)
+
+    def test_native_failure_is_honored_even_when_a_path_is_printed(self):
+        result = self.run_conversion('failure')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('REJECTED:', result.stdout)
+        self.assertIn('wslpath exit code 42', result.stdout)
+
+    def test_missing_relative_and_ambiguous_paths_are_rejected(self):
+        for scenario in ('missing', 'relative', 'ambiguous'):
+            with self.subTest(scenario=scenario):
+                result = self.run_conversion(scenario)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('REJECTED:Could not translate', result.stdout)
 
 
 class WindowsInstallerPackaging(unittest.TestCase):
