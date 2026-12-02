@@ -29,6 +29,114 @@ def unused_loopback_port():
         return sock.getsockname()[1]
 
 
+@unittest.skipUnless(os.name == 'posix' and (os.environ.get('PWSH') or shutil.which('pwsh')),
+                     'requires PowerShell and a POSIX shell for the fake Windows commands')
+class WindowsSetupFlow(unittest.TestCase):
+    def run_setup(self, *, answer='y', wsl=True, platform=False, default=False,
+                  platform_result=0, ubuntu_result=0, ubuntu_ready=True):
+        with tempfile.TemporaryDirectory(prefix='Windows Setup ') as temporary:
+            root = Path(temporary)
+            system = root / 'System32'
+            system.mkdir()
+            log = root / 'commands.log'
+            log.touch()
+            if platform:
+                (root / 'platform').touch()
+            if wsl:
+                executable(system / 'wsl.exe', textwrap.dedent("""\
+                    #!/bin/sh
+                    printf '%s\\n' "$*" >> "$FIXTURE/commands.log"
+                    case "$1" in
+                        --status) test -e "$FIXTURE/platform"; exit $? ;;
+                        --install)
+                            if [ "$UBUNTU_RESULT" = 0 ] && [ "$UBUNTU_READY" = True ]; then
+                                touch "$FIXTURE/ubuntu"
+                            fi
+                            exit "$UBUNTU_RESULT" ;;
+                        -d) shift 2; test -e "$FIXTURE/ubuntu" || exit 1 ;;
+                        *) test "$DEFAULT_READY" = True || exit 1 ;;
+                    esac
+                    case "$2" in
+                        wslpath) printf '/fixture/Project Folder\\n' ;;
+                        sh)
+                            case "$3" in
+                                -c) printf eotwb-ready ;;
+                                '/fixture/Project Folder/windows/setup-wsl.sh')
+                                    test "$4" = '/fixture/Project Folder' ;;
+                                *) exit 9 ;;
+                            esac ;;
+                        *) exit 10 ;;
+                    esac
+                    """))
+            wrapper = root / 'run.ps1'
+            wrapper.write_text(textwrap.dedent("""\
+                function Read-Host([string] $Prompt) {
+                    if ($Prompt -like 'Install WSL*') { return $env:ANSWER }
+                }
+                function Start-Process {
+                    param($FilePath, $ArgumentList, $Verb, [switch] $Wait, [switch] $PassThru)
+                    if ($Verb -ne 'RunAs' -or -not $Wait -or -not $PassThru) {
+                        throw 'Expected a synchronous elevated Windows command'
+                    }
+                    $name = Split-Path -Leaf $FilePath
+                    Add-Content -LiteralPath (Join-Path $env:FIXTURE 'commands.log') -Value (
+                        "$name elevated " + ($ArgumentList -join ' '))
+                    if ($name -eq 'dism.exe') { return @{ ExitCode = 3010 } }
+                    if ($env:PLATFORM_RESULT -eq '0') {
+                        New-Item -ItemType File -Path (Join-Path $env:FIXTURE 'platform') | Out-Null
+                    }
+                    return @{ ExitCode = [int]$env:PLATFORM_RESULT }
+                }
+                & $env:ASSISTANT
+                exit $LASTEXITCODE
+                """), encoding='utf-8')
+            result = subprocess.run(
+                [os.environ.get('PWSH') or shutil.which('pwsh'), '-NoProfile',
+                 '-NonInteractive', '-File', str(wrapper)],
+                env={**os.environ, 'SystemRoot': str(root), 'FIXTURE': str(root),
+                     'ASSISTANT': str(ROOT / 'windows/setup-windows.ps1'), 'ANSWER': answer,
+                     'PLATFORM_RESULT': str(platform_result), 'UBUNTU_RESULT': str(ubuntu_result),
+                     'UBUNTU_READY': str(ubuntu_ready), 'DEFAULT_READY': str(default)},
+                capture_output=True, text=True, timeout=20,
+            )
+            return result, log.read_text().splitlines()
+
+    def test_ready_default_distribution_is_reused(self):
+        result, commands = self.run_setup(answer='n', default=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any('--install' in cmd or 'elevated' in cmd for cmd in commands))
+        self.assertTrue(commands[-1].startswith('-e sh '), commands)
+
+    def test_install_continues_in_ubuntu_as_current_user(self):
+        for platform in (False, True):
+            with self.subTest(platform=platform):
+                result, commands = self.run_setup(platform=platform)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual('wsl.exe elevated --install --no-distribution' in commands,
+                                 not platform)
+                self.assertIn('--install -d Ubuntu-24.04', commands)
+                self.assertTrue(commands[-1].startswith('-d Ubuntu-24.04 -e sh '), commands)
+
+    def test_restart_and_decline_skip_linux_setup(self):
+        for options, expected, elevated_count in (
+            ({'wsl': False, 'answer': 'n'}, 2, 0),
+            ({'wsl': False}, 5, 2),
+            ({'platform_result': 3010}, 5, 1),
+            ({'platform_result': 50}, 1, 1),
+            ({'ubuntu_result': 42}, 1, 1),
+            ({'ubuntu_ready': False}, 5, 1),
+        ):
+            with self.subTest(options=options):
+                result, commands = self.run_setup(**options)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertEqual(sum(' elevated ' in cmd for cmd in commands), elevated_count)
+                self.assertFalse(any('setup-wsl.sh' in cmd for cmd in commands), commands)
+                if not options.get('wsl', True) and elevated_count:
+                    self.assertIn('/FeatureName:Microsoft-Windows-Subsystem-Linux', commands[0])
+                    self.assertIn('/FeatureName:VirtualMachinePlatform', commands[1])
+                    self.assertTrue(all('/NoRestart' in cmd for cmd in commands))
+
+
 class WindowsInstallerPackaging(unittest.TestCase):
     def test_installer_sources_are_release_allowlisted(self):
         allowlist = set((ROOT / 'RELEASE_FILES.txt').read_text().splitlines())
@@ -51,7 +159,8 @@ class WindowsInstallerPackaging(unittest.TestCase):
 
         assistant = (ROOT / 'windows/setup-windows.ps1').read_text()
         self.assertIn('wsl.exe', assistant)
-        self.assertIn('wsl --install -d Ubuntu', assistant)
+        self.assertIn("@('--install', '--no-distribution')", assistant)
+        self.assertIn('& $wslExe --install -d $ubuntu', assistant)
         self.assertIn('does not silently enable Windows features', assistant)
         self.assertIn('https://learn.microsoft.com/windows/wsl/install', assistant)
         self.assertIn('Start-Process', assistant)

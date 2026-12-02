@@ -14,6 +14,37 @@ function Pause-ForUser([string] $Message = 'Press Enter to close') {
     [void](Read-Host $Message)
 }
 
+# 32-bit Windows PowerShell needs Sysnative to reach native Windows binaries.
+$systemDirectory = Join-Path $env:SystemRoot 'System32'
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $systemDirectory = Join-Path $env:SystemRoot 'Sysnative'
+}
+$wslExe = Join-Path $systemDirectory 'wsl.exe'
+$ubuntu = 'Ubuntu-24.04'
+$distributionArgs = @()
+
+function Test-WslReady {
+    # Windows PowerShell 5.1 can turn redirected native stderr into an error.
+    $ErrorActionPreference = 'Continue'
+    $probe = & $wslExe @distributionArgs -e sh -c 'printf eotwb-ready' 2>$null
+    return ($LASTEXITCODE -eq 0 -and ($probe -join '') -eq 'eotwb-ready')
+}
+
+function Test-WslPlatform {
+    $ErrorActionPreference = 'Continue'
+    & $wslExe --status *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Invoke-ElevatedWindowsCommand([string] $Executable, [string[]] $Arguments) {
+    $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -Verb RunAs -Wait -PassThru
+    return $process.ExitCode
+}
+
+function Stop-ForWslRestart {
+    Write-Host 'Restart Windows, then run End of the World Bot Setup from the Start menu.' -ForegroundColor Yellow
+}
+
 try {
     Write-Host ''
     Write-Host 'End of the World Bot - Windows Setup Assistant'
@@ -24,83 +55,93 @@ try {
     Write-Host 'Each Microsoft, Linux package, Ollama or model download asks first.'
     Write-Host ''
 
-    $wslCommand = Get-Command wsl.exe -ErrorAction SilentlyContinue
-    $wslExe = $null
-    if ($wslCommand) {
-        $wslExe = $wslCommand.Source
-    } else {
-        $systemWsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
-        if (Test-Path -LiteralPath $systemWsl -PathType Leaf) {
-            $wslExe = $systemWsl
+    if (-not (Test-Path -LiteralPath $wslExe -PathType Leaf) -or -not (Test-WslReady)) {
+        $distributionArgs = @('-d', $ubuntu)
+        if (-not (Test-Path -LiteralPath $wslExe -PathType Leaf) -or -not (Test-WslReady)) {
+            Write-Host 'Setup can install Windows Subsystem for Linux and Ubuntu 24.04 LTS.'
+            Write-Host 'This uses Microsoft downloads, may prompt for Administrator approval, and may require a restart.'
+            Write-Host 'Microsoft guide: https://learn.microsoft.com/windows/wsl/install'
+            $answer = Read-Host 'Install WSL and Ubuntu automatically if needed? [y/N]'
+            if ($answer -notmatch '^(?i:y|yes)$') {
+                Write-Host 'WSL installation was declined.'
+                $code = 2
+                exit $code
+            }
+
+            if (-not (Test-Path -LiteralPath $wslExe -PathType Leaf)) {
+                $dism = Join-Path $systemDirectory 'dism.exe'
+                foreach ($feature in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
+                    $result = Invoke-ElevatedWindowsCommand $dism @('/Online', '/Enable-Feature', "/FeatureName:$feature", '/All', '/NoRestart')
+                    if ($result -notin @(0, 3010)) {
+                        throw "Windows could not enable ${feature} (DISM exit code $result)."
+                    }
+                }
+                Stop-ForWslRestart
+                $code = 5
+                exit $code
+            }
+
+            if (-not (Test-WslPlatform)) {
+                $result = Invoke-ElevatedWindowsCommand $wslExe @('--install', '--no-distribution')
+                if ($result -notin @(0, 3010)) {
+                    throw "Microsoft's WSL installer returned exit code $result."
+                }
+                if ($result -eq 3010 -or -not (Test-WslPlatform)) {
+                    Stop-ForWslRestart
+                    $code = 5
+                    exit $code
+                }
+            }
+
+            # Distribution registration and Linux user setup belong to the original Windows user.
+            Write-Host 'Installing Ubuntu 24.04 LTS. If Ubuntu opens a shell after account setup, type exit to continue.'
+            & $wslExe --install -d $ubuntu
+            $result = $LASTEXITCODE
+            if ($result -eq 3010) {
+                Stop-ForWslRestart
+                $code = 5
+                exit $code
+            }
+            if ($result -ne 0) {
+                throw "Microsoft's Ubuntu installer returned exit code $result."
+            }
+            if (-not (Test-WslReady)) {
+                Write-Host 'Open Ubuntu 24.04 LTS, finish creating your Linux account, then run Setup again.' -ForegroundColor Yellow
+                $code = 5
+                exit $code
+            }
         }
     }
 
-    if (-not $wslExe) {
-        Write-Host 'Windows did not provide wsl.exe, so automatic WSL setup cannot start.' -ForegroundColor Yellow
-        Write-Host 'Use a current 64-bit Windows 10/11 release and Microsoft''s official guide:'
-        Write-Host '  https://learn.microsoft.com/windows/wsl/install'
-        $answer = Read-Host 'Open that Microsoft guide in your browser now? This uses the Internet. [y/N]'
-        if ($answer -match '^(?i:y|yes)$') {
-            Start-Process 'https://learn.microsoft.com/windows/wsl/install'
-        }
-        Write-Host 'After WSL is available, run End of the World Bot Setup again.'
-        $code = 2
+    $linuxRoot = & $wslExe @distributionArgs -e wslpath -a $root 2>$null | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or $null -eq $linuxRoot -or [string]::IsNullOrWhiteSpace([string]$linuxRoot)) {
+        throw 'Could not translate the installed Windows folder into a WSL path. Run wsl --status in Ubuntu/Windows troubleshooting, then retry.'
+    }
+    $linuxRoot = ([string]$linuxRoot).Trim()
+
+    Write-Host 'WSL is ready. The next step checks Python 3.11+, SQLite FTS5 and PDF support.'
+    Write-Host 'Missing Linux packages are offered from your distribution''s configured repositories.'
+    Write-Host 'Nothing is downloaded until you approve the displayed package step.'
+    Write-Host ''
+
+    & $wslExe @distributionArgs -e sh "$linuxRoot/windows/setup-wsl.sh" "$linuxRoot"
+    $code = $LASTEXITCODE
+
+    if ($code -eq 0) {
+        Write-Host ''
+        Write-Host 'Setup completed. Offline search is ready; AI is ready only if separately confirmed above.' -ForegroundColor Green
+    } elseif ($code -eq 2) {
+        Write-Host ''
+        Write-Host 'Setup stopped at a consent prompt. No network approval was assumed; the offline base was not changed unless it already existed.' -ForegroundColor Yellow
+    } elseif ($code -eq 3) {
+        Write-Host ''
+        Write-Host 'This Linux distribution has no supported APT or DNF package manager. Install Python 3.11+ with SQLite FTS5 and Poppler from its official packages, then rerun Setup. No package installation was attempted.' -ForegroundColor Yellow
+    } elseif ($code -eq 4) {
+        Write-Host ''
+        Write-Host 'Offline search is installed, but optional AI needs attention. Rerun Setup to retry AI only.' -ForegroundColor Yellow
     } else {
-        $probe = & $wslExe -e sh -lc 'printf ready' 2>$null
-        $probeCode = $LASTEXITCODE
-        if ($probeCode -ne 0 -or ($probe -join '') -notmatch 'ready') {
-            Write-Host 'WSL or a ready Ubuntu/Linux distribution is missing.' -ForegroundColor Yellow
-            Write-Host 'Microsoft can install WSL and Ubuntu using this trusted Windows command:'
-            Write-Host '  wsl --install -d Ubuntu'
-            Write-Host 'This uses the Internet, may request Administrator approval, and may require a restart.'
-            Write-Host 'Ubuntu 24.04 LTS or newer is recommended for Python 3.11+.'
-            $answer = Read-Host 'Run Microsoft''s WSL and Ubuntu installer now? [y/N]'
-            if ($answer -match '^(?i:y|yes)$') {
-                $process = Start-Process -FilePath $wslExe -ArgumentList @('--install','-d','Ubuntu') -Verb RunAs -Wait -PassThru
-                if ($process.ExitCode -ne 0) {
-                    throw "Microsoft's WSL installer returned exit code $($process.ExitCode). No Bot files were changed."
-                }
-                Write-Host ''
-                Write-Host 'Microsoft''s installer finished. Restart Windows if requested.' -ForegroundColor Green
-                Write-Host 'Then open Ubuntu once and finish its username/password setup.'
-                Write-Host 'Run End of the World Bot Setup again to install the Bot and prerequisites.'
-                $code = 0
-            } else {
-                Write-Host 'WSL installation was cancelled. Nothing was downloaded or enabled.'
-                $code = 2
-            }
-        } else {
-            $linuxRoot = & $wslExe -e wslpath -a $root 2>$null | Select-Object -First 1
-            if ($LASTEXITCODE -ne 0 -or $null -eq $linuxRoot -or [string]::IsNullOrWhiteSpace([string]$linuxRoot)) {
-                throw 'Could not translate the installed Windows folder into a WSL path. Run wsl --status in Ubuntu/Windows troubleshooting, then retry.'
-            }
-            $linuxRoot = ([string]$linuxRoot).Trim()
-
-            Write-Host 'WSL is ready. The next step checks Python 3.11+, SQLite FTS5 and PDF support.'
-            Write-Host 'Missing Linux packages are offered from your distribution''s configured repositories.'
-            Write-Host 'Nothing is downloaded until you approve the displayed package step.'
-            Write-Host ''
-
-            & $wslExe -e sh "$linuxRoot/windows/setup-wsl.sh" "$linuxRoot"
-            $code = $LASTEXITCODE
-
-            if ($code -eq 0) {
-                Write-Host ''
-                Write-Host 'Setup completed. Offline search is ready; AI is ready only if separately confirmed above.' -ForegroundColor Green
-            } elseif ($code -eq 2) {
-                Write-Host ''
-                Write-Host 'Setup stopped at a consent prompt. No network approval was assumed; the offline base was not changed unless it already existed.' -ForegroundColor Yellow
-            } elseif ($code -eq 3) {
-                Write-Host ''
-                Write-Host 'This Linux distribution has no supported APT or DNF package manager. Install Python 3.11+ with SQLite FTS5 and Poppler from its official packages, then rerun Setup. No package installation was attempted.' -ForegroundColor Yellow
-            } elseif ($code -eq 4) {
-                Write-Host ''
-                Write-Host 'Offline search is installed, but optional AI needs attention. Rerun Setup to retry AI only.' -ForegroundColor Yellow
-            } else {
-                Write-Host ''
-                Write-Host "Setup returned exit code $code. Existing files were kept; see the message above and WINDOWS_INSTALL.md." -ForegroundColor Red
-            }
-        }
+        Write-Host ''
+        Write-Host "Setup returned exit code $code. Existing files were kept; see the message above and WINDOWS_INSTALL.md." -ForegroundColor Red
     }
 } catch {
     Write-Host ''

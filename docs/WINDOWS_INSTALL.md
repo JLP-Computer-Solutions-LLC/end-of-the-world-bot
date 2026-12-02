@@ -11,14 +11,15 @@ The Setup EXE installs only the project files for your Windows user; it does not
 need Administrator rights. The full Bot then runs inside **Windows Subsystem for
 Linux (WSL)**. This is not a native Windows rewrite.
 
-A clean PC may need two runs:
+On a clean PC, approve the WSL and Ubuntu 24.04 LTS prompt to let Setup install
+what is missing. Windows may ask for Administrator approval to enable WSL.
+Ubuntu may ask you to create a Linux username and password. If Ubuntu leaves you
+at a Linux shell prompt, type `exit` to return to Setup.
 
-1. The first run offers Microsoft's WSL/Ubuntu installer. Approve it only if you
-   want it. Restart if Windows asks, open Ubuntu once, and create its Linux
-   username/password.
-2. Run **End of the World Bot Setup** from the Start menu again. It checks the
-   Linux prerequisites, installs the offline base application, and separately
-   offers optional local AI.
+When WSL is ready, Setup continues to the Linux prerequisites and offline base
+application in the same run. If Windows needs a restart, restart it and run
+**End of the World Bot Setup** again from the Start menu. A usable default WSL
+distribution is reused automatically.
 
 **Default path:** say no to optional AI. Search, citations, PDF support, and the
 static browser export need no model and work offline after setup. Documents and
@@ -32,7 +33,7 @@ Declining one step does not approve a later one.
 | Step | Trusted source | What changes |
 | --- | --- | --- |
 | Windows Setup EXE | Project GitHub release, checked against `SHA256SUMS` | Copies verified project files under `%LOCALAPPDATA%\Programs\EndOfWorldBot`; per-user only |
-| WSL and Ubuntu | Microsoft's inbox `wsl.exe --install -d Ubuntu` | Uses Windows Administrator approval and the Internet; enables Microsoft WSL features and may restart Windows |
+| WSL and Ubuntu | Microsoft's `wsl.exe` and Windows feature servicing (DISM) | Uses Windows Administrator approval and the Internet; enables WSL features as needed and may require you to restart Windows |
 | Python, SQLite/FTS5, Poppler and certificates | The selected Linux distribution's configured APT or DNF repositories | May ask for your Linux password; installs the displayed system packages |
 | Ollama, only if optional AI is selected | `https://ollama.com/install.sh`, fetched over HTTPS through only its official GitHub release redirect chain and saved before execution | Ollama's own installer downloads its runtime and may request privilege or configure its service; review its MIT license |
 | AtomicChat model, only if optional AI is selected | The exact Hugging Face artifact through Ollama | Downloads about 1.13 GB into the project-owned model folder after another prompt |
@@ -143,7 +144,7 @@ sh local-ai.sh setup
   supported, recommended WSL choice.
 - **Optional AI failed / exit 4:** the offline base installation succeeded. Search
   remains usable. Read the Ollama/model error and rerun Setup to retry only AI.
-- **WSL asks for a restart or Ubuntu first-run setup:** finish that Microsoft/Ubuntu
+- **WSL setup pending / exit 5:** finish that Microsoft/Ubuntu
   step, then run **End of the World Bot Setup** again.
 - **A partial application folder is reported:** its files were deliberately kept.
   Do not delete documents to force a retry. Move the incomplete versioned folder
