@@ -92,8 +92,8 @@ the assumption that its software license covers it.
 - [RELEASE_FILES.txt](../RELEASE_FILES.txt) is the complete package allowlist;
   [FILE_MANIFEST.sha256](../FILE_MANIFEST.sha256) hashes every allowlisted file
   except itself. Neither manifest imports runtime data or grants content rights.
-- `bootstrap.py` now targets the v0.1.0-beta.2 release flow. Its versioned
-  release verification identifies beta.2, not arbitrary later branch commits.
+- `bootstrap.py` now targets the v0.1.0-beta.3 release flow. Its versioned
+  release verification identifies beta.3, not arbitrary later branch commits.
   Historical alpha.2 and beta.1 assets are not retargeted or replaced by
   current-source edits. Any future release needs its own version and matching
   bootstrap/release pins before upload.

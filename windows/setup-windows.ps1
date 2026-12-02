@@ -22,12 +22,26 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 $wslExe = Join-Path $systemDirectory 'wsl.exe'
 $ubuntu = 'Ubuntu-24.04'
 $distributionArgs = @()
+$restartRequiredExitCode = 3010
 
-function Test-WslReady {
+function Test-WslToken([object[]] $Output) {
+    foreach ($line in $Output) {
+        if ([string]$line -eq 'eotwb-ready') {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-WslReady([switch] $AsRoot) {
     # Windows PowerShell 5.1 can turn redirected native stderr into an error.
     $ErrorActionPreference = 'Continue'
-    $probe = & $wslExe @distributionArgs -e sh -c 'printf eotwb-ready' 2>$null
-    return ($LASTEXITCODE -eq 0 -and ($probe -join '') -eq 'eotwb-ready')
+    $userArgs = @()
+    if ($AsRoot) {
+        $userArgs = @('-u', 'root')
+    }
+    $probe = & $wslExe @distributionArgs @userArgs -e sh -c 'printf eotwb-ready' 2>$null
+    return ($LASTEXITCODE -eq 0 -and (Test-WslToken $probe))
 }
 
 function Test-WslPlatform {
@@ -42,7 +56,7 @@ function Invoke-ElevatedWindowsCommand([string] $Executable, [string[]] $Argumen
 }
 
 function Stop-ForWslRestart {
-    Write-Host 'Restart Windows, then run End of the World Bot Setup from the Start menu.' -ForegroundColor Yellow
+    Write-Host 'Windows reports that a restart is required. Restart Windows, then run End of the World Bot Setup from the Start menu.' -ForegroundColor Yellow
 }
 
 try {
@@ -70,23 +84,35 @@ try {
 
             if (-not (Test-Path -LiteralPath $wslExe -PathType Leaf)) {
                 $dism = Join-Path $systemDirectory 'dism.exe'
+                $restartRequired = $false
                 foreach ($feature in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
                     $result = Invoke-ElevatedWindowsCommand $dism @('/Online', '/Enable-Feature', "/FeatureName:$feature", '/All', '/NoRestart')
-                    if ($result -notin @(0, 3010)) {
+                    if ($result -eq $restartRequiredExitCode) {
+                        $restartRequired = $true
+                    } elseif ($result -ne 0) {
+                        if ($restartRequired) {
+                            break
+                        }
                         throw "Windows could not enable ${feature} (DISM exit code $result)."
                     }
                 }
-                Stop-ForWslRestart
-                $code = 5
-                exit $code
+                if ($restartRequired) {
+                    Stop-ForWslRestart
+                    $code = 5
+                    exit $code
+                }
             }
 
             if (-not (Test-WslPlatform)) {
                 $result = Invoke-ElevatedWindowsCommand $wslExe @('--install', '--no-distribution')
-                if ($result -notin @(0, 3010)) {
-                    throw "Microsoft's WSL installer returned exit code $result."
+                if ($result -eq $restartRequiredExitCode) {
+                    Stop-ForWslRestart
+                    $code = 5
+                    exit $code
                 }
-                if ($result -eq 3010 -or -not (Test-WslPlatform)) {
+                if ($result -ne 0) {
+                    Write-Host "This Windows build could not use wsl --install --no-distribution (exit code $result). Trying the documented distribution-specific command for older Windows builds."
+                } elseif (-not (Test-WslPlatform)) {
                     Stop-ForWslRestart
                     $code = 5
                     exit $code
@@ -97,7 +123,7 @@ try {
             Write-Host 'Installing Ubuntu 24.04 LTS. If Ubuntu opens a shell after account setup, type exit to continue.'
             & $wslExe --install -d $ubuntu
             $result = $LASTEXITCODE
-            if ($result -eq 3010) {
+            if ($result -eq $restartRequiredExitCode) {
                 Stop-ForWslRestart
                 $code = 5
                 exit $code
@@ -106,9 +132,12 @@ try {
                 throw "Microsoft's Ubuntu installer returned exit code $result."
             }
             if (-not (Test-WslReady)) {
-                Write-Host 'Open Ubuntu 24.04 LTS, finish creating your Linux account, then run Setup again.' -ForegroundColor Yellow
-                $code = 5
-                exit $code
+                if (Test-WslReady -AsRoot) {
+                    Write-Host 'Ubuntu is installed, but its Linux account setup is incomplete or was cancelled. Open Ubuntu 24.04 LTS, finish creating your Linux account, then run Setup again.' -ForegroundColor Yellow
+                    $code = 5
+                    exit $code
+                }
+                throw "Ubuntu 24.04 LTS was installed, but no usable Linux shell was available (wsl exit code $result)."
             }
         }
     }

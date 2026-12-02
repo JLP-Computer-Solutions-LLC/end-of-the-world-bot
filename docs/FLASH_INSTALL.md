@@ -5,7 +5,7 @@ It does not make bootable media or provide a native Windows Bot runtime. The Lin
 preparation workflow below is separate; Windows can read a prepared static HTML export.
 
 This flow uses the **source you downloaded**. The separate standalone
-`bootstrap.py` release flow currently targets beta.2; `--from-source` is what
+`bootstrap.py` release flow currently targets beta.3; `--from-source` is what
 selects this checkout instead. Linux, POSIX sh, Python 3.11+ and SQLite FTS5
 are required to install/prepare either
 mode. It is not a bootable OS and does not bundle Python, Ollama, models or manuals.
@@ -115,8 +115,8 @@ source, and no existing library, trial, service or Open WebUI database is touche
 `bootstrap.py --from-source .` runs this same current-source flow without fetching
 the pinned release. Options such as `--dry-run`, `--drive`, `--mode` and
 `--confirm-target` pass through, as does `--fetch-model`. Without
-`--from-source`, bootstrap uses its beta.2 version/release verification flow.
-Those release pins identify beta.2, not arbitrary later branch commits; never
+`--from-source`, bootstrap uses its beta.3 version/release verification flow.
+Those release pins identify beta.3, not arbitrary later branch commits; never
 replace historical release hashes with branch hashes. For unattended
 `--fetch-model`, `--model-store` and `--ollama-url` also pass through and are
 required as an explicit matching pair. Interactive model YES without that pair

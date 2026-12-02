@@ -19,7 +19,9 @@ at a Linux shell prompt, type `exit` to return to Setup.
 When WSL is ready, Setup continues to the Linux prerequisites and offline base
 application in the same run. If Windows needs a restart, restart it and run
 **End of the World Bot Setup** again from the Start menu. A usable default WSL
-distribution is reused automatically.
+distribution is reused automatically. On older Windows builds that do not
+support installing WSL without a distribution, Setup falls back to Microsoft's
+documented `wsl --install -d Ubuntu-24.04` command.
 
 **Default path:** say no to optional AI. Search, citations, PDF support, and the
 static browser export need no model and work offline after setup. Documents and
@@ -144,8 +146,11 @@ sh local-ai.sh setup
   supported, recommended WSL choice.
 - **Optional AI failed / exit 4:** the offline base installation succeeded. Search
   remains usable. Read the Ollama/model error and rerun Setup to retry only AI.
-- **WSL setup pending / exit 5:** finish that Microsoft/Ubuntu
-  step, then run **End of the World Bot Setup** again.
+- **WSL setup pending / exit 5:** Windows reported that a restart is required,
+  or Ubuntu is installed but its Linux account setup is incomplete or was
+  cancelled. Finish that Microsoft/Ubuntu step, then run **End of the World Bot
+  Setup** again. A generic WSL or Ubuntu installation failure is reported
+  separately with exit 1; it is not described as a pending reboot.
 - **A partial application folder is reported:** its files were deliberately kept.
   Do not delete documents to force a retry. Move the incomplete versioned folder
   aside, preserving anything you added, and run Setup again.
@@ -193,9 +198,11 @@ publisher/source or make an unverified download safe.
   and local AI are not provided.
 
 Repository tests exercise shell syntax, consent/refusal, clean temporary-folder
-installation, rerun preservation, exact model-store/server arguments, and cleanup
-with synthetic commands and a fake loopback Ollama server. The release workflow
-builds the Inno Setup EXE on `windows-2025` and smoke-tests silent per-user file
+installation, rerun preservation, exact model-store/server arguments, cleanup
+with synthetic commands and a fake loopback Ollama server, and the PowerShell
+WSL flow with simulated Windows commands. Native Windows CI parses the setup
+assistant and runs the installer-source checks. The release workflow builds the
+Inno Setup EXE on `windows-2025` and smoke-tests silent per-user file
 installation. Those checks do **not** prove a physical clean-Windows/WSL install,
 APT/DNF downloads, Ollama's real installer, the 1.13 GB model download, real LFM3
 inference, or every Windows 10/11 release. Those require host-specific verification.

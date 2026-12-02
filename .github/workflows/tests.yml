@@ -37,6 +37,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Parse Windows setup assistant
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'windows\setup-windows.ps1'),
+            [ref]$tokens,
+            [ref]$errors
+          )
+          if ($errors.Count -ne 0) {
+            $messages = $errors | ForEach-Object { $_.Message }
+            throw "PowerShell parse failed: $($messages -join '; ')"
+          }
+      - name: Exercise Windows installer source checks
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_windows_installer.py -v
       - name: Exercise shipped PowerShell copier on Windows NTFS
         shell: pwsh
         run: |

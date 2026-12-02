@@ -33,7 +33,9 @@ def unused_loopback_port():
                      'requires PowerShell and a POSIX shell for the fake Windows commands')
 class WindowsSetupFlow(unittest.TestCase):
     def run_setup(self, *, answer='y', wsl=True, platform=False, default=False,
-                  platform_result=0, ubuntu_result=0, ubuntu_ready=True):
+                  platform_result=0, ubuntu_result=0, ubuntu_ready=True,
+                  root_ready=False, warning=False, dism_result=3010,
+                  second_dism_result=None):
         with tempfile.TemporaryDirectory(prefix='Windows Setup ') as temporary:
             root = Path(temporary)
             system = root / 'System32'
@@ -49,18 +51,31 @@ class WindowsSetupFlow(unittest.TestCase):
                     case "$1" in
                         --status) test -e "$FIXTURE/platform"; exit $? ;;
                         --install)
-                            if [ "$UBUNTU_RESULT" = 0 ] && [ "$UBUNTU_READY" = True ]; then
+                            case "$*" in
+                                *--no-distribution*) exit "$PLATFORM_RESULT" ;;
+                            esac
+                            if [ "$UBUNTU_RESULT" = 0 ]; then
                                 touch "$FIXTURE/ubuntu"
+                                if [ "$ROOT_READY" = True ]; then touch "$FIXTURE/root"; fi
                             fi
                             exit "$UBUNTU_RESULT" ;;
-                        -d) shift 2; test -e "$FIXTURE/ubuntu" || exit 1 ;;
+                        -d) shift 2
+                            if [ "$1" = "-u" ]; then
+                                shift 2
+                                test -e "$FIXTURE/root" || exit 1
+                            else
+                                [ "$UBUNTU_READY" = True ] || exit 1
+                            fi
+                            test -e "$FIXTURE/ubuntu" || exit 1 ;;
                         *) test "$DEFAULT_READY" = True || exit 1 ;;
                     esac
                     case "$2" in
                         wslpath) printf '/fixture/Project Folder\\n' ;;
                         sh)
                             case "$3" in
-                                -c) printf eotwb-ready ;;
+                                -c)
+                                    if [ "$WARNING" = True ]; then printf 'WSL warning: harmless startup message\\n'; fi
+                                    printf eotwb-ready ;;
                                 '/fixture/Project Folder/windows/setup-wsl.sh')
                                     test "$4" = '/fixture/Project Folder' ;;
                                 *) exit 9 ;;
@@ -81,7 +96,12 @@ class WindowsSetupFlow(unittest.TestCase):
                     $name = Split-Path -Leaf $FilePath
                     Add-Content -LiteralPath (Join-Path $env:FIXTURE 'commands.log') -Value (
                         "$name elevated " + ($ArgumentList -join ' '))
-                    if ($name -eq 'dism.exe') { return @{ ExitCode = 3010 } }
+                    if ($name -eq 'dism.exe') {
+                        if (Select-String -LiteralPath (Join-Path $env:FIXTURE 'commands.log') -Pattern 'VirtualMachinePlatform' -Quiet) {
+                            return @{ ExitCode = [int]$env:SECOND_DISM_RESULT }
+                        }
+                        return @{ ExitCode = [int]$env:DISM_RESULT }
+                    }
                     if ($env:PLATFORM_RESULT -eq '0') {
                         New-Item -ItemType File -Path (Join-Path $env:FIXTURE 'platform') | Out-Null
                     }
@@ -96,7 +116,10 @@ class WindowsSetupFlow(unittest.TestCase):
                 env={**os.environ, 'SystemRoot': str(root), 'FIXTURE': str(root),
                      'ASSISTANT': str(ROOT / 'windows/setup-windows.ps1'), 'ANSWER': answer,
                      'PLATFORM_RESULT': str(platform_result), 'UBUNTU_RESULT': str(ubuntu_result),
-                     'UBUNTU_READY': str(ubuntu_ready), 'DEFAULT_READY': str(default)},
+                     'UBUNTU_READY': str(ubuntu_ready), 'ROOT_READY': str(root_ready),
+                     'DEFAULT_READY': str(default), 'WARNING': str(warning),
+                     'DISM_RESULT': str(dism_result),
+                     'SECOND_DISM_RESULT': str(dism_result if second_dism_result is None else second_dism_result)},
                 capture_output=True, text=True, timeout=20,
             )
             return result, log.read_text().splitlines()
@@ -117,14 +140,35 @@ class WindowsSetupFlow(unittest.TestCase):
                 self.assertIn('--install -d Ubuntu-24.04', commands)
                 self.assertTrue(commands[-1].startswith('-d Ubuntu-24.04 -e sh '), commands)
 
+    def test_readiness_token_survives_stdout_warning(self):
+        result, commands = self.run_setup(default=True, warning=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(commands[-1].startswith('-e sh '), commands)
+
+    def test_older_build_falls_back_to_distribution_specific_install(self):
+        result, commands = self.run_setup(platform_result=50)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('wsl.exe elevated --install --no-distribution', commands)
+        self.assertIn('--install -d Ubuntu-24.04', commands)
+        self.assertIn('documented distribution-specific command', result.stdout)
+
+    def test_account_setup_pending_is_distinguished_from_install_failure(self):
+        pending, commands = self.run_setup(ubuntu_ready=False, root_ready=True)
+        self.assertEqual(pending.returncode, 5, pending.stdout + pending.stderr)
+        self.assertIn('account setup is incomplete or was cancelled', pending.stdout)
+        self.assertTrue(any('-u root -e sh -c' in command for command in commands), commands)
+
+        failed, commands = self.run_setup(ubuntu_ready=False, root_ready=False)
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        self.assertIn('no usable Linux shell was available', failed.stdout)
+
     def test_restart_and_decline_skip_linux_setup(self):
         for options, expected, elevated_count in (
             ({'wsl': False, 'answer': 'n'}, 2, 0),
             ({'wsl': False}, 5, 2),
             ({'platform_result': 3010}, 5, 1),
-            ({'platform_result': 50}, 1, 1),
             ({'ubuntu_result': 42}, 1, 1),
-            ({'ubuntu_ready': False}, 5, 1),
+            ({'ubuntu_ready': False, 'root_ready': False}, 1, 1),
         ):
             with self.subTest(options=options):
                 result, commands = self.run_setup(**options)
@@ -135,6 +179,16 @@ class WindowsSetupFlow(unittest.TestCase):
                     self.assertIn('/FeatureName:Microsoft-Windows-Subsystem-Linux', commands[0])
                     self.assertIn('/FeatureName:VirtualMachinePlatform', commands[1])
                     self.assertTrue(all('/NoRestart' in cmd for cmd in commands))
+
+    def test_pending_reboot_is_not_reported_as_generic_install_failure(self):
+        result, commands = self.run_setup(wsl=False, dism_result=3010, second_dism_result=50)
+        self.assertEqual(result.returncode, 5, result.stdout + result.stderr)
+        self.assertIn('restart is required', result.stdout)
+        self.assertNotIn('could not enable', result.stdout)
+
+        generic, commands = self.run_setup(wsl=False, dism_result=50)
+        self.assertEqual(generic.returncode, 1, generic.stdout + generic.stderr)
+        self.assertIn('could not enable', generic.stdout)
 
 
 class WindowsInstallerPackaging(unittest.TestCase):
@@ -288,6 +342,7 @@ class WindowsInstallerPackaging(unittest.TestCase):
             self.run_readiness_probe('https://example.com/api/tags')
         self.assertEqual(caught.exception.code, 1)
 
+    @unittest.skipUnless(os.name == 'posix', 'requires a POSIX shell for the script syntax check')
     def test_shell_entry_points_parse(self):
         for name in ('local-ai.sh', 'windows/setup-wsl.sh'):
             with self.subTest(name=name):
@@ -310,6 +365,7 @@ class WindowsInstallerPackaging(unittest.TestCase):
         self.assertIn('EndOfWorldBot-Windows-Setup-', workflow)
 
 
+@unittest.skipUnless(os.name == 'posix', 'requires a POSIX shell for the helper scripts')
 class LocalAiHelper(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='local ai fixture ')
@@ -428,6 +484,7 @@ class LocalAiHelper(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
 
 
+@unittest.skipUnless(os.name == 'posix', 'requires a POSIX shell for the helper scripts')
 class WslBaseHelper(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='wsl base fixture ')
